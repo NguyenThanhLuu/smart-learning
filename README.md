@@ -40,10 +40,7 @@ HMAC, không lưu dạng plain text.
 API mặc định chạy tại `http://localhost:5000`. Kiểm tra bằng
 `GET http://localhost:5000/api/health`.
 
-Ở frontend, `VITE_API_URL=/api` kết hợp với Vite proxy dùng được ngay khi chạy
-local. Khi deploy frontend/backend khác domain, đặt `VITE_API_URL` thành URL
-backend có hậu tố `/api`. Backend mặc định dùng `CLIENT_ORIGINS=*` để cho phép
-request từ mọi origin.
+Frontend dev kết nối trực tiếp tới URL trong `FE/.env`. Bản build production dùng URL trong `FE/.env.production` theo mặc định. [Cấu hình frontend](../FE/README.md#build-production)
 
 ## Import dữ liệu cũ
 
@@ -61,6 +58,7 @@ an toàn nếu dữ liệu nguồn có trường `id`.
 
 - `POST /api/auth/code`
 - `GET|POST /api/articles`
+- Khi tạo bài, API chia văn bản thường thành các đoạn có timestamp, tối đa 30 từ mỗi đoạn. Transcript đã có mốc thời gian dùng các mốc gốc.
 - `GET /api/articles?view=summary` trả thông tin danh sách và tối đa 1.200 ký tự xem trước mỗi bài.
 - `GET|PATCH|DELETE /api/articles/:id`
 - `GET|POST /api/vocabulary`

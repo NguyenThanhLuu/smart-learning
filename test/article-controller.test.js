@@ -3,6 +3,7 @@ import test from 'node:test';
 import mongoose from 'mongoose';
 
 import {
+  createArticle,
   getArticle,
   listArticles,
 } from '../src/controllers/article-controller.js';
@@ -10,11 +11,74 @@ import { Article } from '../src/models/Article.js';
 
 function createResponseRecorder() {
   return {
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
     json(payload) {
       this.payload = payload;
     },
   };
 }
+
+test('creates an article with timestamps and at most 30 words per stored section', async (context) => {
+  const userId = new mongoose.Types.ObjectId();
+  const words = ['7:30', 'a.m.', ...Array(59).fill('word')];
+  const content = words.join(' ');
+  let storedArticle;
+
+  context.mock.method(Article, 'create', async (attributes) => {
+    storedArticle = new Article(attributes);
+    await storedArticle.validate();
+    return storedArticle;
+  });
+
+  const response = createResponseRecorder();
+  await createArticle(
+    { user: { _id: userId }, body: { title: 'Long article', content } },
+    response
+  );
+
+  const sections = storedArticle.content
+    .split('\n')
+    .map((line) => line.split('\t'));
+  assert.deepEqual(
+    sections.map(([timestamp]) => timestamp),
+    ['0:00', '0:01', '0:02']
+  );
+  assert.deepEqual(
+    sections.map(([, text]) => text.split(' ').length),
+    [30, 30, 1]
+  );
+  assert.equal(sections.map(([, text]) => text).join(' '), content);
+  assert.equal(response.statusCode, 201);
+  assert.equal(response.payload.data.content, storedArticle.content);
+});
+
+test('preserves timestamps copied from YouTube when creating an article', async (context) => {
+  const userId = new mongoose.Types.ObjectId();
+  const transcripts = [
+    '7:18\nOpening words.\n7:32\nThe next section.',
+    '7:187 phút, 18 giâyNội dung tiếng Việt.1:02:031 giờ, 2 phút, 3 giâyNội dung tiếp theo.',
+    '0:055 secondsFirst segment.0:1010 secondsSecond segment.',
+    '0:00\tAlready generated section.\n0:01\tThe next section.',
+  ];
+
+  context.mock.method(
+    Article,
+    'create',
+    async (attributes) => new Article(attributes)
+  );
+
+  for (const content of transcripts) {
+    const response = createResponseRecorder();
+    await createArticle(
+      { user: { _id: userId }, body: { title: 'Transcript', content } },
+      response
+    );
+    assert.equal(response.payload.data.content, content);
+  }
+});
 
 test('lists bounded article previews for the current user without returning full text', async (context) => {
   const userId = new mongoose.Types.ObjectId();
