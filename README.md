@@ -61,6 +61,7 @@ an toàn nếu dữ liệu nguồn có trường `id`.
 
 - `POST /api/auth/code`
 - `GET|POST /api/articles`
+- `GET /api/articles?view=summary` trả thông tin danh sách và tối đa 1.200 ký tự xem trước mỗi bài.
 - `GET|PATCH|DELETE /api/articles/:id`
 - `GET|POST /api/vocabulary`
 - `GET /api/vocabulary/search?name=...`

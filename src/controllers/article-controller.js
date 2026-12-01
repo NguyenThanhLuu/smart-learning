@@ -1,8 +1,39 @@
 import { Article } from '../models/Article.js';
 import { ApiError } from '../utils/api-error.js';
-import { serializeArticle } from '../utils/serializers.js';
+import {
+  serializeArticle,
+  serializeArticleSummary,
+} from '../utils/serializers.js';
+
+const ARTICLE_PREVIEW_LENGTH = 1200;
 
 export async function listArticles(request, response) {
+  if (request.query?.view === 'summary') {
+    const articles = await Article.aggregate([
+      { $match: { user: request.user._id } },
+      { $sort: { createdAt: -1 } },
+      {
+        $project: {
+          title: 1,
+          highlightTo: 1,
+          user: 1,
+          createdAt: 1,
+          updatedAt: 1,
+          preview: {
+            $substrCP: [
+              { $ifNull: ['$content', ''] },
+              0,
+              ARTICLE_PREVIEW_LENGTH,
+            ],
+          },
+        },
+      },
+    ]);
+
+    response.json({ data: articles.map(serializeArticleSummary) });
+    return;
+  }
+
   const articles = await Article.find({ user: request.user._id })
     .sort({ createdAt: -1 })
     .populate('user', 'name createdAt');

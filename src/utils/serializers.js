@@ -42,18 +42,29 @@ export function serializeVocabulary(vocabulary) {
   };
 }
 
+function serializeArticleMetadata(value) {
+  return {
+    id: asId(value),
+    title: value.title,
+    highlightTo: value.highlightTo,
+    userId: asId(value.user),
+    created_at: asIsoDate(value.createdAt),
+    updated_at: asIsoDate(value.updatedAt),
+  };
+}
+
 export function serializeArticle(article) {
   const value = asObject(article);
   const populatedUser = value.user?._id ? value.user : null;
 
   return {
-    id: asId(value),
-    title: value.title,
+    ...serializeArticleMetadata(value),
     content: value.content,
-    highlightTo: value.highlightTo,
-    userId: asId(value.user),
-    created_at: asIsoDate(value.createdAt),
-    updated_at: asIsoDate(value.updatedAt),
     ...(populatedUser ? { users: serializeUser(populatedUser) } : {}),
   };
+}
+
+export function serializeArticleSummary(article) {
+  const value = asObject(article);
+  return { ...serializeArticleMetadata(value), preview: value.preview };
 }
