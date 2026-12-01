@@ -1,5 +1,6 @@
 import { Article } from '../models/Article.js';
 import { ApiError } from '../utils/api-error.js';
+import { normalizeArticleContent } from '../utils/normalize-article-content.js';
 import {
   serializeArticle,
   serializeArticleSummary,
@@ -56,8 +57,8 @@ export async function getArticle(request, response) {
 
 export async function createArticle(request, response) {
   const article = await Article.create({
-    title: request.body?.title,
-    content: request.body?.content,
+    title: request.body.title,
+    content: normalizeArticleContent(request.body.content),
     user: request.user._id,
   });
 
