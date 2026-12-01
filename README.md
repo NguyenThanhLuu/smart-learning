@@ -58,7 +58,7 @@ an toàn nếu dữ liệu nguồn có trường `id`.
 
 - `POST /api/auth/code`
 - `GET|POST /api/articles`
-- Khi tạo bài, API chia văn bản thường thành các đoạn có timestamp, tối đa 30 từ mỗi đoạn. Transcript đã có mốc thời gian dùng các mốc gốc.
+- Khi tạo bài, API chia văn bản thường thành các đoạn có timestamp, tối đa 100 từ mỗi đoạn. Transcript đã có mốc thời gian dùng các mốc gốc.
 - `GET /api/articles?view=summary` trả thông tin danh sách và tối đa 1.200 ký tự xem trước mỗi bài.
 - `GET|PATCH|DELETE /api/articles/:id`
 - `GET|POST /api/vocabulary`

@@ -21,9 +21,9 @@ function createResponseRecorder() {
   };
 }
 
-test('creates an article with timestamps and at most 30 words per stored section', async (context) => {
+test('creates an article with timestamps and at most 100 words per stored section', async (context) => {
   const userId = new mongoose.Types.ObjectId();
-  const words = ['7:30', 'a.m.', ...Array(59).fill('word')];
+  const words = ['7:30', 'a.m.', ...Array(199).fill('word')];
   const content = words.join(' ');
   let storedArticle;
 
@@ -48,7 +48,7 @@ test('creates an article with timestamps and at most 30 words per stored section
   );
   assert.deepEqual(
     sections.map(([, text]) => text.split(' ').length),
-    [30, 30, 1]
+    [100, 100, 1]
   );
   assert.equal(sections.map(([, text]) => text).join(' '), content);
   assert.equal(response.statusCode, 201);
