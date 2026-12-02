@@ -82,7 +82,7 @@ async function getFullTranslationContext(request) {
 }
 
 export async function getSavedArticleTranslation(request, response) {
-  if (request.user?.role !== 'admin') {
+  if (request.user?.role !== 'admin' && request.user?.permissions?.fullArticleTranslation !== true) {
     throw new ApiError(403, 'You do not have permission for this action.');
   }
   const { chunks, sourceHash } = await getFullTranslationContext(request);
@@ -104,7 +104,7 @@ export async function getSavedArticleTranslation(request, response) {
 }
 
 export async function translateArticleChunk(request, response) {
-  if (request.user?.role !== 'admin') {
+  if (request.user?.role !== 'admin' && request.user?.permissions?.fullArticleTranslation !== true) {
     throw new ApiError(403, 'You do not have permission for this action.');
   }
   const { article, chunks, sourceHash } = await getFullTranslationContext(request);

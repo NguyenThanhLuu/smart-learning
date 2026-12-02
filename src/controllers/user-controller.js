@@ -40,7 +40,7 @@ export async function getCurrentUser(request, response) {
 
 export async function listUserAccounts(_request, response) {
   const users = await User.find({ role: { $ne: 'admin' } })
-    .select('name role isActive createdAt updatedAt')
+    .select('name role isActive permissions createdAt updatedAt')
     .sort({ createdAt: -1 })
     .lean();
 
@@ -106,4 +106,19 @@ export async function activateUserAccount(request, response) {
 
 export async function deactivateUserAccount(request, response) {
   return updateUserAccountStatus(request, response, false);
+}
+
+export async function updateUserPermissions(request, response) {
+  const { writingTutor, fullArticleTranslation, articleReadAloud } = request.body;
+  const user = await User.findOneAndUpdate(
+    { _id: request.params.id, role: 'user' },
+    { $set: {
+      'permissions.writingTutor': writingTutor,
+      'permissions.fullArticleTranslation': fullArticleTranslation,
+      ...(articleReadAloud === undefined ? {} : { 'permissions.articleReadAloud': articleReadAloud }),
+    } },
+    { new: true, runValidators: true },
+  );
+  if (!user) throw new ApiError(404, 'Account not found.');
+  response.json({ data: serializeUser(user) });
 }

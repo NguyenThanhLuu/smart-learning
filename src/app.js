@@ -12,6 +12,7 @@ import authRoutes from './routes/auth-routes.js';
 import userRoutes from './routes/user-routes.js';
 import vocabularyRoutes from './routes/vocabulary-routes.js';
 import writingChatRoutes from './routes/writing-chat-routes.js';
+import speechRoutes from './routes/speech-routes.js';
 
 export const app = express();
 
@@ -50,6 +51,7 @@ app.use('/api/activity', authenticate, activityRoutes);
 app.use('/api/articles', authenticate, articleRoutes);
 app.use('/api/vocabulary', authenticate, vocabularyRoutes);
 app.use('/api/writing-chat', authenticate, writingChatRoutes);
+app.use('/api/speech', authenticate, speechRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

@@ -33,6 +33,11 @@ const userSchema = new mongoose.Schema(
       default: true,
       required: true,
     },
+    permissions: {
+      writingTutor: { type: Boolean, default: false },
+      fullArticleTranslation: { type: Boolean, default: false },
+      articleReadAloud: { type: Boolean, default: false },
+    },
     tokenVersion: {
       type: Number,
       default: 0,

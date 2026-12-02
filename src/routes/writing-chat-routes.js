@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { createWritingSession, getWritingSession, listWritingSessions, listWritingTopics, sendWritingMessage } from '../controllers/writing-chat-controller.js';
-import { requireRole } from '../middleware/require-role.js';
+import { requireFeature } from '../middleware/require-feature.js';
 import { validateBody } from '../middleware/validate-body.js';
 import { writingMessageSchema, writingSessionSchema } from '../schemas/request-schemas.js';
 import { asyncHandler } from '../utils/async-handler.js';
@@ -15,7 +15,7 @@ const messageLimit = rateLimit({
   legacyHeaders: false,
 });
 
-router.use(requireRole('admin'));
+router.use(requireFeature('writingTutor'));
 router.get('/topics', listWritingTopics);
 router.route('/sessions')
   .get(asyncHandler(listWritingSessions))

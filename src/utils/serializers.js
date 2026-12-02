@@ -21,6 +21,11 @@ export function serializeUser(user) {
     name: value.name,
     role: value.role || 'user',
     isActive: value.isActive !== false,
+    permissions: {
+      writingTutor: value.role === 'admin' || value.permissions?.writingTutor === true,
+      fullArticleTranslation: value.role === 'admin' || value.permissions?.fullArticleTranslation === true,
+      articleReadAloud: value.role === 'admin' || value.permissions?.articleReadAloud === true,
+    },
     created_at: asIsoDate(value.createdAt),
     updated_at: asIsoDate(value.updatedAt),
   };

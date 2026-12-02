@@ -7,10 +7,11 @@ import {
   getCurrentUser,
   listUserAccounts,
   updateCurrentUser,
+  updateUserPermissions,
 } from '../controllers/user-controller.js';
 import { requireRole } from '../middleware/require-role.js';
 import { validateBody } from '../middleware/validate-body.js';
-import { userAccountSchema } from '../schemas/request-schemas.js';
+import { userAccountSchema, userPermissionsSchema } from '../schemas/request-schemas.js';
 import { asyncHandler } from '../utils/async-handler.js';
 
 const router = Router();
@@ -38,5 +39,6 @@ router.patch(
   requireRole('admin'),
   asyncHandler(deactivateUserAccount)
 );
+router.patch('/:id/permissions', requireRole('admin'), validateBody(userPermissionsSchema), asyncHandler(updateUserPermissions));
 
 export default router;

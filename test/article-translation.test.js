@@ -183,6 +183,17 @@ test('denies full-article translation to regular users before accessing the arti
   }, {}), { statusCode: 403 });
 });
 
+test('allows a learner with full article translation permission to read saved text', async (context) => {
+  context.mock.method(Article, 'findOne', async () => ({ title: 'Lesson', content: '0:00\tHello.' }));
+  context.mock.method(ArticleTranslationChunk, 'find', async () => [{ cursor: 0, text: 'Xin chào.' }]);
+  const response = { json(payload) { this.payload = payload; } };
+  await getSavedArticleTranslation({
+    params: { id: 'article-id' },
+    user: { _id: 'user-id', role: 'user', permissions: { fullArticleTranslation: true } },
+  }, response);
+  assert.equal(response.payload.data.text, 'Xin chào.');
+});
+
 test('deleting an article also removes its saved translation chunks', async (context) => {
   context.mock.method(Article, 'findOneAndDelete', async () => ({ _id: 'article-id', id: 'article-id' }));
   let deletedFilter;

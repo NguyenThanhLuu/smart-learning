@@ -54,7 +54,7 @@ test('account listing excludes admin users at the database query', async () => {
     await listUserAccounts({}, response);
 
     assert.deepEqual(receivedFilter, { role: { $ne: 'admin' } });
-    assert.equal(receivedSelection, 'name role isActive createdAt updatedAt');
+    assert.equal(receivedSelection, 'name role isActive permissions createdAt updatedAt');
     assert.deepEqual(receivedSort, { createdAt: -1 });
     assert.equal(response.payload.data[0].id, accountId.toString());
     assert.equal(response.payload.data[0].isActive, true);

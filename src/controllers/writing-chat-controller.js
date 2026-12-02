@@ -7,7 +7,8 @@ const tutorSchema = {
   type: 'OBJECT',
   properties: {
     reply: { type: 'STRING' },
-    needsRewrite: { type: 'BOOLEAN' },
+    revisionAccepted: { type: 'BOOLEAN' },
+    nextQuestion: { type: 'STRING' },
     corrections: {
       type: 'ARRAY',
       items: {
@@ -21,7 +22,7 @@ const tutorSchema = {
       },
     },
   },
-  required: ['reply', 'needsRewrite', 'corrections'],
+  required: ['reply', 'revisionAccepted', 'nextQuestion', 'corrections'],
 };
 
 function serializeMessage(message) {
@@ -77,12 +78,15 @@ export async function sendWritingMessage(request, response) {
   const topic = getWritingTopic(session.topic);
   if (!topic) throw new ApiError(400, 'The conversation topic is invalid.');
   const text = request.body.text.trim();
-  const history = session.messages.slice(-12).map((message) => ({
+  const lastTutorMessage = [...session.messages].reverse().find((message) => message.role === 'assistant');
+  const previousLearnerMessage = [...session.messages].reverse().find((message) => message.role === 'user');
+  const pendingRewrite = Boolean(lastTutorMessage?.needsRewrite);
+  const history = session.messages.slice(-8).map((message) => ({
     role: message.role,
     text: message.text.slice(0, 900),
     needsRewrite: Boolean(message.needsRewrite),
     ...(message.corrections?.length ? {
-      corrections: message.corrections.slice(0, 3).map((item) => ({
+      corrections: message.corrections.map((item) => ({
         original: item.original,
         suggestion: item.suggestion,
       })),
@@ -90,26 +94,40 @@ export async function sendWritingMessage(request, response) {
   }));
   const result = await generateGeminiJson({
     operation: 'writing_tutor',
-    prompt: `You are a patient English writing tutor for a Vietnamese learner. Topic: ${topic.title}. Keep an engaging conversation about this topic in English. Read the recent conversation JSON: ${JSON.stringify(history)}. Learner's new message: ${JSON.stringify(text)}. Correct meaningful grammar, spelling, and word choice mistakes. Return JSON with reply (a brief, warm English response), corrections (up to 3 items with exact original excerpt, better English suggestion, and a clear concise Vietnamese explanation), and needsRewrite. If mistakes exist, set needsRewrite true, clearly ask the learner to rewrite their sentence, and wait for their revision before moving the topic forward. If the learner is rewriting, check whether they fixed the earlier mistakes and say specifically what remains; if correct, praise the improvement briefly and ask one relevant follow-up question. Do not pretend an incorrect sentence is correct. Do not rewrite the whole message for the learner unless needed to show a correction. Keep reply under 100 words and each explanation under 50 words. Do not include markdown.`,
+    prompt: `You are a rigorous but respectful English writing tutor for a Vietnamese learner. Topic: ${topic.title}. Inspect every sentence in the learner's new message for objective errors, including small spelling, grammar, tense, articles, prepositions, agreement, capitalization, punctuation, and contextually wrong words. Do not mark valid English as wrong merely because another style sounds nicer. Report EVERY distinct error in corrections; never stop at three. Each correction must quote the exact mistaken excerpt, show the minimal correct replacement, and explain the rule concisely in Vietnamese. If several errors overlap, group them into one clear correction without omitting any issue. Do not silently fix an error or claim an incorrect answer is correct. Recent conversation JSON: ${JSON.stringify(history)}. Previous answer needs a rewrite: ${pendingRewrite}. ${pendingRewrite ? `Previous learner answer: ${JSON.stringify(previousLearnerMessage?.text || '')}. Outstanding corrections: ${JSON.stringify(lastTutorMessage?.corrections || [])}. The next message must rewrite that previous answer with the same meaning and fix every outstanding issue. Set revisionAccepted true only if it is a complete, relevant rewrite AND every earlier and new objective error has been fixed. Acknowledgements, unrelated answers, copied fragments, or partially fixed sentences are not accepted.` : 'Set revisionAccepted true; this is a new answer.'} Learner's new message: ${JSON.stringify(text)}. Return JSON with reply (a short supportive statement, no question), corrections (all remaining/new errors), revisionAccepted, and nextQuestion (exactly one relevant English question ONLY if the answer is error-free and any required rewrite is accepted; otherwise empty string). Keep each explanation brief and do not use markdown.`,
     schema: tutorSchema,
-    maxOutputTokens: 900,
+    maxOutputTokens: 3000,
+    temperature: 0.1,
     signal: request.signal,
   });
   const reply = typeof result.reply === 'string' ? result.reply.trim() : '';
-  const corrections = Array.isArray(result.corrections) ? result.corrections.slice(0, 3).map((item) => ({
+  const corrections = Array.isArray(result.corrections) ? result.corrections.map((item) => ({
     original: typeof item.original === 'string' ? item.original.trim().slice(0, 400) : '',
     suggestion: typeof item.suggestion === 'string' ? item.suggestion.trim().slice(0, 400) : '',
     explanation: typeof item.explanation === 'string' ? item.explanation.trim().slice(0, 700) : '',
   })) : null;
-  if (!reply || reply.length > 2000 || !corrections || corrections.some((item) => !item.original || !item.suggestion || !item.explanation) || typeof result.needsRewrite !== 'boolean' || result.needsRewrite !== (corrections.length > 0)) {
+  if (!reply || reply.length > 2000 || !corrections || corrections.some((item) => !item.original || !item.suggestion || !item.explanation || !text.includes(item.original)) || typeof result.revisionAccepted !== 'boolean' || typeof result.nextQuestion !== 'string') {
     throw new ApiError(502, 'AI returned an incomplete writing response.');
   }
+  const previousWordCount = previousLearnerMessage?.text.match(/\p{L}+(?:'\p{L}+)*/gu)?.length || 0;
+  const currentWordCount = text.match(/\p{L}+(?:'\p{L}+)*/gu)?.length || 0;
+  const isFullRevision = !pendingRewrite || (
+    text !== previousLearnerMessage?.text.trim() &&
+    currentWordCount >= Math.max(1, Math.ceil(previousWordCount * 0.7))
+  );
+  const needsRewrite = corrections.length > 0 || (pendingRewrite && (!result.revisionAccepted || !isFullRevision));
+  const nextQuestion = result.nextQuestion.split('?')[0].replace(/[.!]+$/u, '').trim().slice(0, 250) || 'Can you tell me more about that';
+  const tutorText = needsRewrite
+    ? corrections.length
+      ? 'Not yet. Review every correction below and rewrite your full answer in English. We will continue after it is correct.'
+      : 'Please rewrite your previous full answer in English with the same meaning. We will continue after your revision is correct.'
+    : `${reply.replace(/\?/gu, '.').slice(0, 400)} ${nextQuestion}?`.trim();
   const updated = await WritingSession.findOneAndUpdate(
     { _id: session._id, user: request.user._id, revision: session.revision },
     {
       $push: { messages: { $each: [
         { role: 'user', text },
-        { role: 'assistant', text: reply, corrections, needsRewrite: result.needsRewrite },
+        { role: 'assistant', text: tutorText, corrections, needsRewrite },
       ], $slice: -80 } },
       $inc: { revision: 1 },
     },

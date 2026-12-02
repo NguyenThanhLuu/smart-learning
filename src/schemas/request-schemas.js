@@ -51,6 +51,16 @@ export const articleFullTranslationSchema = z.object({
   cursor: z.number().int().min(0).max(2000),
 });
 
+export const userPermissionsSchema = z.object({
+  writingTutor: z.boolean(),
+  fullArticleTranslation: z.boolean(),
+  articleReadAloud: z.boolean().optional(),
+});
+
+export const speechSchema = z.object({
+  text: z.string().trim().min(1).max(1200),
+});
+
 export const vocabularySuggestionSchema = z.object({
   name: z.string().trim().min(1).max(200),
 });

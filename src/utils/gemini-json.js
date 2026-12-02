@@ -1,12 +1,12 @@
 import { ApiError } from './api-error.js';
 import { requestGeminiContent } from './gemini-request.js';
 
-export async function generateGeminiJson({ prompt, schema, signal, operation, maxOutputTokens = 500 }) {
+export async function generateGeminiJson({ prompt, schema, signal, operation, maxOutputTokens = 500, temperature = 0.35 }) {
   const { response, model } = await requestGeminiContent({
     body: {
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: {
-        temperature: 0.35,
+        temperature,
         maxOutputTokens,
         responseMimeType: 'application/json',
         responseSchema: schema,

@@ -15,13 +15,15 @@ import {
   translateSegment,
 } from "../controllers/article-ai-controller.js";
 import { getYouTubeTranscript } from "../controllers/youtube-transcript-controller.js";
+import { generateArticleSpeech } from "../controllers/speech-controller.js";
 import { validateBody } from "../middleware/validate-body.js";
-import { requireRole } from "../middleware/require-role.js";
+import { requireFeature } from "../middleware/require-feature.js";
 import {
   articleFullTranslationSchema,
   articleTranslationSchema,
   createArticleSchema,
   youtubeTranscriptSchema,
+  speechSchema,
 } from "../schemas/request-schemas.js";
 import { asyncHandler } from "../utils/async-handler.js";
 
@@ -54,15 +56,22 @@ router.post(
 );
 router.get(
   "/:id/translation",
-  requireRole("admin"),
+  requireFeature("fullArticleTranslation"),
   asyncHandler(getSavedArticleTranslation),
 );
 router.post(
   "/:id/translate-full",
-  requireRole("admin"),
+  requireFeature("fullArticleTranslation"),
   translationLimit,
   validateBody(articleFullTranslationSchema),
   asyncHandler(translateArticleChunk),
+);
+router.post(
+  "/:id/read-aloud",
+  requireFeature("articleReadAloud"),
+  translationLimit,
+  validateBody(speechSchema),
+  asyncHandler(generateArticleSpeech),
 );
 
 router
