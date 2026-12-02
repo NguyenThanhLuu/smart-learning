@@ -22,6 +22,7 @@ async function getContext(request) {
   return {
     text,
     context: content.slice(Math.max(0, segmentIndex - 250), segmentIndex + segment.length + 250),
+    precedingContext: content.slice(Math.max(0, segmentIndex - 160), segmentIndex),
   };
 }
 
@@ -86,8 +87,8 @@ export async function explainSelection(request, response) {
 }
 
 export async function translateSegment(request, response) {
-  const { text, context } = await getContext(request);
-  const prompt = `Translate this English article segment into natural Vietnamese, preserving its meaning in context. Return only the Vietnamese translation, with no introduction or markdown. Segment: ${JSON.stringify(text)}. Context: ${JSON.stringify(context)}.`;
+  const { text, precedingContext } = await getContext(request);
+  const prompt = `Translate ONLY the English caption below into Vietnamese. Previous context is for understanding word meanings only. Never translate, summarize, or add details from the context. Keep the translation close to the caption's length. Preserve repeated words, hesitations, and incomplete phrases. If the caption ends mid-sentence, leave the Vietnamese unfinished rather than inventing the rest. Return only the translation, with no explanation or markdown. Previous context: ${JSON.stringify(precedingContext)}. Caption to translate: ${JSON.stringify(text)}.`;
   const controller = new AbortController();
   response.on('close', () => controller.abort());
   const upstream = await requestGemini(prompt, true, controller.signal);
@@ -99,6 +100,7 @@ export async function translateSegment(request, response) {
     const decoder = new TextDecoder();
     let buffer = '';
     let output = '';
+    const maxTranslationLength = Math.max(80, text.length * 3);
     for await (const chunk of upstream.body) {
       buffer += decoder.decode(chunk, { stream: true });
       const events = buffer.split(/\r?\n\r?\n/u);
@@ -110,6 +112,10 @@ export async function translateSegment(request, response) {
         const delta = payload.candidates?.[0]?.content?.parts?.filter((part) => !part.thought).map((part) => part.text || '').join('') || '';
         if (delta) {
           output += delta;
+          if (output.length > maxTranslationLength) {
+            response.write(`data: ${JSON.stringify({ error: 'AI translation was longer than the selected section. Please try again.' })}\n\n`);
+            return;
+          }
           response.write(`data: ${JSON.stringify({ text: delta })}\n\n`);
         }
       }

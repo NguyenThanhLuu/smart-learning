@@ -57,16 +57,21 @@ test('streams Gemini text chunks as translation events', async (context) => {
   });
   context.mock.method(Article, 'findOne', async () => article);
   const encoder = new TextEncoder();
-  context.mock.method(globalThis, 'fetch', async () => ({
-    ok: true,
-    body: new ReadableStream({
-      start(controller) {
-        controller.enqueue(encoder.encode('data: {"candidates":[{"content":{"parts":[{"text":"Rất "}]}}]}\n'));
-        controller.enqueue(encoder.encode('\ndata: {"candidates":[{"content":{"parts":[{"text":"nhiều"}]}}]}\n\n'));
-        controller.close();
-      },
-    }),
-  }));
+  context.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const prompt = JSON.parse(options.body).contents[0].parts[0].text;
+    assert.match(prompt, /Translate ONLY the English caption/);
+    assert.doesNotMatch(prompt, /Here are some answers/);
+    return {
+      ok: true,
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: {"candidates":[{"content":{"parts":[{"text":"Rất "}]}}]}\n'));
+          controller.enqueue(encoder.encode('\ndata: {"candidates":[{"content":{"parts":[{"text":"nhiều"}]}}]}\n\n'));
+          controller.close();
+        },
+      }),
+    };
+  });
   const events = [];
   const response = {
     on() {},
@@ -81,4 +86,35 @@ test('streams Gemini text chunks as translation events', async (context) => {
     { text: 'nhiều' },
     { done: true },
   ]);
+});
+
+test('stops a translation that grows far beyond the selected caption', async (context) => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  context.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  });
+  context.mock.method(Article, 'findOne', async () => article);
+  const event = JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Extra detail. '.repeat(30) }] } }] });
+  context.mock.method(globalThis, 'fetch', async () => ({
+    ok: true,
+    body: new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(`data: ${event}\n\n`));
+        controller.close();
+      },
+    }),
+  }));
+  const events = [];
+  const response = {
+    on() {},
+    setHeader() {},
+    flushHeaders() {},
+    write(chunk) { events.push(JSON.parse(chunk.slice(6))); },
+    end() {},
+  };
+  await translateSegment({ ...request, body: { text: request.body.segment, segment: request.body.segment } }, response);
+  assert.equal(events.length, 1);
+  assert.match(events[0].error, /longer than the selected section/);
 });

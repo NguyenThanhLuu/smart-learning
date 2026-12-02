@@ -38,6 +38,10 @@ export const createArticleSchema = z.object({
     .refine((value) => value.trim().length > 0, 'Article content is required.'),
 });
 
+export const youtubeTranscriptSchema = z.object({
+  url: z.string().trim().min(1, 'A YouTube URL is required.').max(2000),
+});
+
 export const articleTranslationSchema = z.object({
   text: z.string().trim().min(1).max(6000),
   segment: z.string().trim().min(1).max(6000),
