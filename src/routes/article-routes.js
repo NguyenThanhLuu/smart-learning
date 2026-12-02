@@ -11,6 +11,7 @@ import rateLimit from 'express-rate-limit';
 import { explainSelection, translateArticleChunk, translateSegment } from '../controllers/article-ai-controller.js';
 import { getYouTubeTranscript } from '../controllers/youtube-transcript-controller.js';
 import { validateBody } from '../middleware/validate-body.js';
+import { requireRole } from '../middleware/require-role.js';
 import { articleFullTranslationSchema, articleTranslationSchema, createArticleSchema, youtubeTranscriptSchema } from '../schemas/request-schemas.js';
 import { asyncHandler } from '../utils/async-handler.js';
 
@@ -27,7 +28,7 @@ router.post('/youtube-transcript', validateBody(youtubeTranscriptSchema), asyncH
 
 router.post('/:id/explain', translationLimit, validateBody(articleTranslationSchema), asyncHandler(explainSelection));
 router.post('/:id/translate', translationLimit, validateBody(articleTranslationSchema), asyncHandler(translateSegment));
-router.post('/:id/translate-full', translationLimit, validateBody(articleFullTranslationSchema), asyncHandler(translateArticleChunk));
+router.post('/:id/translate-full', requireRole('admin'), translationLimit, validateBody(articleFullTranslationSchema), asyncHandler(translateArticleChunk));
 
 router
   .route('/')

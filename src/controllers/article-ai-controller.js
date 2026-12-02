@@ -5,6 +5,18 @@ import { getTranslationChunks } from '../utils/article-translation.js';
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
 
+function logGeminiUsage(operation, usage) {
+  if (!usage || !Number.isFinite(usage.totalTokenCount)) return;
+  console.info('Gemini token usage', {
+    operation,
+    model: MODEL,
+    inputTokens: usage.promptTokenCount || 0,
+    outputTokens: usage.candidatesTokenCount || 0,
+    thinkingTokens: usage.thoughtsTokenCount || 0,
+    totalTokens: usage.totalTokenCount,
+  });
+}
+
 async function getContext(request) {
   const article = await Article.findOne({
     _id: request.params.id,
@@ -67,6 +79,9 @@ async function requestGemini(prompt, stream, signal, plainText = false) {
 }
 
 export async function translateArticleChunk(request, response) {
+  if (request.user?.role !== 'admin') {
+    throw new ApiError(403, 'You do not have permission for this action.');
+  }
   const article = await Article.findOne({
     _id: request.params.id,
     user: request.user._id,
@@ -84,6 +99,7 @@ export async function translateArticleChunk(request, response) {
   let finishReason;
   try {
     const payload = await upstream.json();
+    logGeminiUsage('full_article', payload.usageMetadata);
     finishReason = payload.candidates?.[0]?.finishReason;
     translatedText = payload.candidates?.[0]?.content?.parts
       ?.filter((part) => !part.thought)
@@ -112,6 +128,7 @@ export async function explainSelection(request, response) {
   let result;
   try {
     const payload = await upstream.json();
+    logGeminiUsage('selection', payload.usageMetadata);
     result = JSON.parse(payload.candidates?.[0]?.content?.parts?.filter((part) => !part.thought).map((part) => part.text || '').join('') || '');
   } catch {
     throw new ApiError(502, 'AI returned an invalid translation.');
@@ -140,6 +157,7 @@ export async function translateSegment(request, response) {
     const decoder = new TextDecoder();
     let buffer = '';
     let output = '';
+    let usage;
     const maxTranslationLength = Math.max(80, text.length * 3);
     for await (const chunk of upstream.body) {
       buffer += decoder.decode(chunk, { stream: true });
@@ -149,6 +167,7 @@ export async function translateSegment(request, response) {
         const data = event.split(/\r?\n/u).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('');
         if (!data) continue;
         const payload = JSON.parse(data);
+        if (payload.usageMetadata) usage = payload.usageMetadata;
         const delta = payload.candidates?.[0]?.content?.parts?.filter((part) => !part.thought).map((part) => part.text || '').join('') || '';
         if (delta) {
           output += delta;
@@ -160,6 +179,7 @@ export async function translateSegment(request, response) {
         }
       }
     }
+    logGeminiUsage('segment', usage);
     response.write(`data: ${JSON.stringify(output.trim() ? { done: true } : { error: 'AI returned an empty translation.' })}\n\n`);
   } catch {
     if (!response.destroyed) {

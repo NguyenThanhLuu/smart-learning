@@ -67,7 +67,9 @@ an toàn nếu dữ liệu nguồn có trường `id`.
 - Khi tạo bài, API chia văn bản thường thành các đoạn có timestamp, tối đa 100 từ mỗi đoạn. Transcript đã có mốc thời gian dùng các mốc gốc.
 - `GET /api/articles?view=summary` trả thông tin danh sách và tối đa 1.200 ký tự xem trước mỗi bài.
 - `GET|PATCH|DELETE /api/articles/:id`
-- `POST /api/articles/:id/translate-full` dịch lần lượt các phần của bài viết sang tiếng Việt, nhận `{ "cursor": 0 }` và trả `{ "data": { "text": "...", "nextCursor": 1, "totalChunks": 3 } }`. `nextCursor` là `null` khi hoàn tất; BE bỏ timestamp trước khi gọi Gemini và chỉ đọc bài của người dùng hiện tại.
+- `POST /api/articles/:id/translate-full` chỉ dành cho admin; dịch lần lượt các phần của bài viết sang tiếng Việt, nhận `{ "cursor": 0 }` và trả `{ "data": { "text": "...", "nextCursor": 1, "totalChunks": 3 } }`. `nextCursor` là `null` khi hoàn tất; BE bỏ timestamp trước khi gọi Gemini và chỉ đọc bài của người dùng hiện tại.
+
+Các endpoint Gemini ghi `Gemini token usage` trong log backend theo loại thao tác, model và số token đầu vào, đầu ra, suy luận, tổng cộng khi API trả `usageMetadata`. Log không chứa nội dung bài, prompt hoặc API key. Các thao tác AI hiện giới hạn 20 request/phút cho mỗi tài khoản; hạn mức Gemini thực tế được áp dụng cho toàn bộ project Google.
 - `GET|POST /api/vocabulary`
 - `GET /api/vocabulary/search?name=...`
 - `PATCH|DELETE /api/vocabulary/:id`

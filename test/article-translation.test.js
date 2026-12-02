@@ -22,6 +22,8 @@ test('splits a long article without losing text or sentence order', () => {
 test('translates an owned article without sending timestamps to Gemini', async (context) => {
   const previousKey = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'test-key';
+  let tokenLog;
+  context.mock.method(console, 'info', (...args) => { tokenLog = args; });
   context.after(() => {
     if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = previousKey;
@@ -36,12 +38,15 @@ test('translates an owned article without sending timestamps to Gemini', async (
     assert.match(prompt, /Hello there\. How are you\?/u);
     assert.doesNotMatch(prompt, /0:00|0:04/u);
     assert.equal(body.generationConfig.responseMimeType, undefined);
-    return Response.json({ candidates: [{ content: { parts: [{ text: '0:00 Xin chào. Bạn khỏe không?' }] } }] });
+    return Response.json({
+      candidates: [{ content: { parts: [{ text: '0:00 Xin chào. Bạn khỏe không?' }] } }],
+      usageMetadata: { promptTokenCount: 80, candidatesTokenCount: 20, thoughtsTokenCount: 5, totalTokenCount: 105 },
+    });
   });
   const response = { json(payload) { this.payload = payload; } };
   await translateArticleChunk({
     params: { id: 'article-id' },
-    user: { _id: 'user-id' },
+    user: { _id: 'user-id', role: 'admin' },
     body: { cursor: 0 },
   }, response);
   assert.deepEqual(response.payload.data, {
@@ -49,13 +54,22 @@ test('translates an owned article without sending timestamps to Gemini', async (
     nextCursor: null,
     totalChunks: 1,
   });
+  assert.equal(tokenLog?.[0], 'Gemini token usage');
+  assert.deepEqual({
+    operation: tokenLog?.[1]?.operation,
+    inputTokens: tokenLog?.[1]?.inputTokens,
+    outputTokens: tokenLog?.[1]?.outputTokens,
+    thinkingTokens: tokenLog?.[1]?.thinkingTokens,
+    totalTokens: tokenLog?.[1]?.totalTokens,
+  }, { operation: 'full_article', inputTokens: 80, outputTokens: 20, thinkingTokens: 5, totalTokens: 105 });
+  assert.doesNotMatch(JSON.stringify(tokenLog), /test-key|Hello there/u);
 });
 
 test('rejects translation cursors beyond the owned article', async (context) => {
   context.mock.method(Article, 'findOne', async () => ({ content: '0:00\tHello.' }));
   await assert.rejects(translateArticleChunk({
     params: { id: 'article-id' },
-    user: { _id: 'user-id' },
+    user: { _id: 'user-id', role: 'admin' },
     body: { cursor: 1 },
   }, {}), { statusCode: 400 });
 });
@@ -73,7 +87,7 @@ test('returns the next cursor for a long article and rejects truncated AI output
   }));
   const response = { json(payload) { this.payload = payload; } };
   await translateArticleChunk({
-    params: { id: 'article-id' }, user: { _id: 'user-id' }, body: { cursor: 0 },
+    params: { id: 'article-id' }, user: { _id: 'user-id', role: 'admin' }, body: { cursor: 0 },
   }, response);
   assert.equal(response.payload.data.nextCursor, 1);
   assert.ok(response.payload.data.totalChunks > 1);
@@ -84,6 +98,17 @@ test('returns the next cursor for a long article and rejects truncated AI output
     candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: 'Xin chào' }] } }],
   }));
   await assert.rejects(translateArticleChunk({
-    params: { id: 'article-id' }, user: { _id: 'user-id' }, body: { cursor: 0 },
+    params: { id: 'article-id' }, user: { _id: 'user-id', role: 'admin' }, body: { cursor: 0 },
   }, {}), { statusCode: 502, message: 'AI returned an incomplete article translation. Please try again.' });
+});
+
+test('denies full-article translation to regular users before accessing the article', async (context) => {
+  context.mock.method(Article, 'findOne', () => {
+    throw new Error('Article lookup must not run.');
+  });
+  await assert.rejects(translateArticleChunk({
+    params: { id: 'article-id' },
+    user: { _id: 'user-id', role: 'user' },
+    body: { cursor: 0 },
+  }, {}), { statusCode: 403 });
 });
