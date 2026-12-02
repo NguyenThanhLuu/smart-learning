@@ -38,6 +38,11 @@ export const createArticleSchema = z.object({
     .refine((value) => value.trim().length > 0, 'Article content is required.'),
 });
 
+export const articleTranslationSchema = z.object({
+  text: z.string().trim().min(1).max(6000),
+  segment: z.string().trim().min(1).max(6000),
+});
+
 const vocabularyFieldsSchema = z.object({
   name: z
     .string()
