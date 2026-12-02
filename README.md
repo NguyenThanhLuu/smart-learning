@@ -42,6 +42,12 @@ API mặc định chạy tại `http://localhost:5000`. Kiểm tra bằng
 
 Frontend dev kết nối trực tiếp tới URL trong `FE/.env`. Bản build production dùng URL trong `FE/.env.production` theo mặc định. [Cấu hình frontend](../FE/README.md#build-production)
 
+## Proxy lấy phụ đề YouTube trên Vercel
+
+Đặt `YOUTUBE_PROXY_URL` trong **Environment Variables** của dự án backend trên Vercel, rồi redeploy backend. Ví dụ định dạng: `http://USERNAME:PASSWORD@PROXY_HOST:PORT` hoặc `https://USERNAME:PASSWORD@PROXY_HOST:PORT`. URL phải là HTTP(S) proxy hỗ trợ HTTPS CONNECT; mã hóa URL các ký tự đặc biệt trong tên đăng nhập và mật khẩu. Không đặt biến này ở frontend, không commit URL thật vào repo và không ghi thông tin đăng nhập proxy vào log.
+
+Backend chỉ dùng proxy cho các request YouTube khi lấy phụ đề và tiêu đề video. Nếu không đặt biến, luồng local tiếp tục kết nối trực tiếp. Dùng proxy residential có khả năng đổi IP nếu nhà cung cấp hỗ trợ; proxy datacenter cũng có thể bị YouTube giới hạn. Sau khi redeploy, thử lại cùng video trên frontend và kiểm tra request `POST /api/articles/youtube-transcript` trong Network. Nếu proxy không kết nối được hoặc bị từ chối, API trả lỗi `503` thay vì thông báo thiếu phụ đề.
+
 ## Import dữ liệu cũ
 
 Đặt `users.json`, `articles.json`, `vocabulary.json` vào `data/import` rồi chạy:

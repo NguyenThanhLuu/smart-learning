@@ -8,11 +8,12 @@ import {
 } from 'youtube-transcript';
 
 import { ApiError } from '../utils/api-error.js';
+import { fetchYouTubeResource } from '../utils/youtube-fetch.js';
 import { formatYouTubeTranscript, getYouTubeVideoId } from '../utils/youtube-transcript.js';
 
 async function fetchEnglishCaptions(videoId) {
   const signal = AbortSignal.timeout(25_000);
-  const fetchWithTimeout = (url, options) => fetch(url, { ...options, signal });
+  const fetchWithTimeout = (url, options) => fetchYouTubeResource(url, { ...options, signal });
 
   for (const lang of ['en', 'en-US', 'en-GB']) {
     try {
@@ -21,6 +22,7 @@ async function fetchEnglishCaptions(videoId) {
         fetch: fetchWithTimeout,
       });
     } catch (error) {
+      if (error instanceof ApiError) throw error;
       if (error instanceof YoutubeTranscriptNotAvailableLanguageError) continue;
       if (error instanceof YoutubeTranscriptVideoUnavailableError) {
         throw new ApiError(404, 'This YouTube video is unavailable.');
@@ -44,7 +46,7 @@ async function getVideoTitle(videoId) {
   url.searchParams.set('format', 'json');
 
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(5_000) });
+    const response = await fetchYouTubeResource(url, { signal: AbortSignal.timeout(5_000) });
     if (response.ok) {
       const { title } = await response.json();
       if (typeof title === 'string' && title.trim()) return title.trim().slice(0, 500);
