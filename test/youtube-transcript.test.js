@@ -28,6 +28,13 @@ test('keeps second-based captions at their original time', () => {
   );
 });
 
+test('removes a leading speaker marker from imported subtitles', () => {
+  assert.equal(
+    formatYouTubeTranscript([{ offset: 1.2, duration: 2.1, text: '>> I would say Doom.' }]),
+    '0:01\tI would say Doom.'
+  );
+});
+
 test('loads English captions and returns a title and editable content', async (context) => {
   context.mock.method(YoutubeTranscript, 'fetchTranscript', async (videoId, options) => {
     assert.equal(videoId, 'jNQXAC9IVRw');

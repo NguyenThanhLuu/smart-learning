@@ -55,7 +55,7 @@ export function formatYouTubeTranscript(entries) {
 
   for (const entry of entries) {
     const seconds = Math.floor(entry.offset / divisor);
-    const text = entry.text?.replace(/\s+/gu, ' ').trim();
+    const text = entry.text?.replace(/\s+/gu, ' ').trim().replace(/^(?:>>\s*)+/u, '').trim();
     if (!Number.isFinite(seconds) || seconds < 0 || !text) continue;
 
     const timestamp = formatTimestamp(seconds);
