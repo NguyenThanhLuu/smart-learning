@@ -42,11 +42,11 @@ API mặc định chạy tại `http://localhost:5000`. Kiểm tra bằng
 
 Frontend dev kết nối trực tiếp tới URL trong `FE/.env`. Bản build production dùng URL trong `FE/.env.production` theo mặc định. [Cấu hình frontend](../FE/README.md#build-production)
 
-## Proxy lấy phụ đề YouTube trên Vercel
+## Lấy phụ đề YouTube qua Supadata
 
-Đặt `YOUTUBE_PROXY_URL` trong **Environment Variables** của dự án backend trên Vercel, rồi redeploy backend. Ví dụ định dạng: `http://USERNAME:PASSWORD@PROXY_HOST:PORT` hoặc `https://USERNAME:PASSWORD@PROXY_HOST:PORT`. URL phải là HTTP(S) proxy hỗ trợ HTTPS CONNECT; mã hóa URL các ký tự đặc biệt trong tên đăng nhập và mật khẩu. Không đặt biến này ở frontend, không commit URL thật vào repo và không ghi thông tin đăng nhập proxy vào log.
+Đặt `SUPADATA_API_KEY` trong `BE/.env` khi chạy local và trong **Environment Variables** của dự án backend trên Vercel, rồi redeploy backend. Chỉ đặt key ở backend; không đưa vào frontend hoặc commit vào repo. Xóa biến `YOUTUBE_PROXY_URL` cũ trên Vercel vì backend không còn dùng proxy.
 
-Backend chỉ dùng proxy cho các request YouTube khi lấy phụ đề và tiêu đề video. Nếu không đặt biến, luồng local tiếp tục kết nối trực tiếp. Dùng proxy residential có khả năng đổi IP nếu nhà cung cấp hỗ trợ; proxy datacenter cũng có thể bị YouTube giới hạn. Sau khi redeploy, thử lại cùng video trên frontend và kiểm tra request `POST /api/articles/youtube-transcript` trong Network. Nếu proxy không kết nối được hoặc bị từ chối, API trả lỗi `503` thay vì thông báo thiếu phụ đề.
+Endpoint `POST /api/articles/youtube-transcript` giữ nguyên hợp đồng với frontend: nhận `{ "url": "..." }`, trả `{ "data": { "title": "...", "content": "..." } }`. Backend gọi Supadata với `lang=en` và `mode=native` để lấy phụ đề tiếng Anh có sẵn cùng timestamp, sau đó gọi API metadata để lấy title. Mỗi lần thành công thường dùng 2 credits (1 phụ đề, 1 metadata). Nếu video không có phụ đề tiếng Anh, API trả `422`; backend không tự tạo phụ đề AI để tránh phát sinh credits theo thời lượng video. Nếu metadata lỗi, title tạm là `YouTube video <id>` để người dùng chỉnh trước khi lưu.
 
 ## Import dữ liệu cũ
 
@@ -67,6 +67,7 @@ an toàn nếu dữ liệu nguồn có trường `id`.
 - Khi tạo bài, API chia văn bản thường thành các đoạn có timestamp, tối đa 100 từ mỗi đoạn. Transcript đã có mốc thời gian dùng các mốc gốc.
 - `GET /api/articles?view=summary` trả thông tin danh sách và tối đa 1.200 ký tự xem trước mỗi bài.
 - `GET|PATCH|DELETE /api/articles/:id`
+- `POST /api/articles/:id/translate-full` dịch lần lượt các phần của bài viết sang tiếng Việt, nhận `{ "cursor": 0 }` và trả `{ "data": { "text": "...", "nextCursor": 1, "totalChunks": 3 } }`. `nextCursor` là `null` khi hoàn tất; BE bỏ timestamp trước khi gọi Gemini và chỉ đọc bài của người dùng hiện tại.
 - `GET|POST /api/vocabulary`
 - `GET /api/vocabulary/search?name=...`
 - `PATCH|DELETE /api/vocabulary/:id`

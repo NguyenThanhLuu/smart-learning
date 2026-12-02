@@ -48,14 +48,13 @@ export function formatYouTubeTranscript(entries) {
     throw new ApiError(422, 'This video has no English subtitles.');
   }
 
-  // The upstream parser returns milliseconds for srv3 and seconds for classic XML.
-  const usesMilliseconds = entries.some(({ duration }) => duration >= 100);
-  const divisor = usesMilliseconds ? 1000 : 1;
   const lines = [];
 
   for (const entry of entries) {
-    const seconds = Math.floor(entry.offset / divisor);
-    const text = entry.text?.replace(/\s+/gu, ' ').trim().replace(/^(?:>>\s*)+/u, '').trim();
+    const seconds = Math.floor(entry.offset / 1000);
+    const text = typeof entry.text === 'string'
+      ? entry.text.replace(/\s+/gu, ' ').trim().replace(/^(?:>>\s*)+/u, '').trim()
+      : '';
     if (!Number.isFinite(seconds) || seconds < 0 || !text) continue;
 
     const timestamp = formatTimestamp(seconds);

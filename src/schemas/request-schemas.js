@@ -47,6 +47,10 @@ export const articleTranslationSchema = z.object({
   segment: z.string().trim().min(1).max(6000),
 });
 
+export const articleFullTranslationSchema = z.object({
+  cursor: z.number().int().min(0).max(2000),
+});
+
 const vocabularyFieldsSchema = z.object({
   name: z
     .string()

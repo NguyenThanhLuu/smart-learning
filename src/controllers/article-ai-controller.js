@@ -1,5 +1,6 @@
 import { Article } from '../models/Article.js';
 import { ApiError } from '../utils/api-error.js';
+import { getTranslationChunks } from '../utils/article-translation.js';
 
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
@@ -26,7 +27,7 @@ async function getContext(request) {
   };
 }
 
-async function requestGemini(prompt, stream, signal) {
+async function requestGemini(prompt, stream, signal, plainText = false) {
   if (!process.env.GEMINI_API_KEY?.trim()) {
     throw new ApiError(503, 'AI translation is not configured.');
   }
@@ -40,7 +41,7 @@ async function requestGemini(prompt, stream, signal) {
       },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: stream ? { temperature: 0.2 } : {
+        generationConfig: stream || plainText ? { temperature: 0.2 } : {
           temperature: 0.2,
           responseMimeType: 'application/json',
           responseSchema: {
@@ -63,6 +64,45 @@ async function requestGemini(prompt, stream, signal) {
     throw new ApiError(upstream.status === 429 ? 429 : 502, 'AI translation is temporarily unavailable.');
   }
   return upstream;
+}
+
+export async function translateArticleChunk(request, response) {
+  const article = await Article.findOne({
+    _id: request.params.id,
+    user: request.user._id,
+  });
+  if (!article) throw new ApiError(404, 'Article could not be loaded.');
+
+  const chunks = getTranslationChunks(article.content);
+  const cursor = request.body.cursor;
+  if (!chunks.length) throw new ApiError(422, 'This article has no text to translate.');
+  if (cursor >= chunks.length) throw new ApiError(400, 'The translation position is invalid.');
+
+  const prompt = `Translate the TARGET PART of this English article into natural, accurate Vietnamese prose. Translate every idea without summarizing, inventing details, or adding explanations. Use the title and surrounding English context only to resolve meaning; do not translate the context. Keep sentences coherent with the rest of the article. Return only the Vietnamese translation of TARGET PART, with no timestamps, speaker markers, headings, or markdown. Article title: ${JSON.stringify(article.title || '')}. Previous English context: ${JSON.stringify(chunks[cursor - 1]?.slice(-250) || '')}. TARGET PART: ${JSON.stringify(chunks[cursor])}. Following English context: ${JSON.stringify(chunks[cursor + 1]?.slice(0, 250) || '')}.`;
+  const upstream = await requestGemini(prompt, false, request.signal, true);
+  let translatedText;
+  let finishReason;
+  try {
+    const payload = await upstream.json();
+    finishReason = payload.candidates?.[0]?.finishReason;
+    translatedText = payload.candidates?.[0]?.content?.parts
+      ?.filter((part) => !part.thought)
+      .map((part) => part.text || '')
+      .join('')
+      .replace(/^[ \t]*\d{1,3}:\d{2}(?::\d{2})?(?:[ \t]+|$)/gmu, '')
+      .trim();
+  } catch {
+    throw new ApiError(502, 'AI returned an invalid article translation.');
+  }
+  if (finishReason && finishReason !== 'STOP') {
+    throw new ApiError(502, 'AI returned an incomplete article translation. Please try again.');
+  }
+  if (!translatedText) throw new ApiError(502, 'AI returned an empty article translation.');
+  response.json({ data: {
+    text: translatedText,
+    nextCursor: cursor + 1 < chunks.length ? cursor + 1 : null,
+    totalChunks: chunks.length,
+  } });
 }
 
 export async function explainSelection(request, response) {
