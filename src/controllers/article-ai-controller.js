@@ -1,4 +1,7 @@
+import { createHash } from 'node:crypto';
+
 import { Article } from '../models/Article.js';
+import { ArticleTranslationChunk } from '../models/ArticleTranslationChunk.js';
 import { ApiError } from '../utils/api-error.js';
 import { getTranslationChunks } from '../utils/article-translation.js';
 import { requestGeminiContent } from '../utils/gemini-request.js';
@@ -63,20 +66,66 @@ async function requestGemini(prompt, stream, signal, operation, plainText = fals
   });
 }
 
-export async function translateArticleChunk(request, response) {
-  if (request.user?.role !== 'admin') {
-    throw new ApiError(403, 'You do not have permission for this action.');
-  }
+async function getFullTranslationContext(request) {
   const article = await Article.findOne({
     _id: request.params.id,
     user: request.user._id,
   });
   if (!article) throw new ApiError(404, 'Article could not be loaded.');
-
   const chunks = getTranslationChunks(article.content);
-  const cursor = request.body.cursor;
   if (!chunks.length) throw new ApiError(422, 'This article has no text to translate.');
+  if (chunks.length > 2001) throw new ApiError(422, 'This article is too long to translate.');
+  const sourceHash = createHash('sha256')
+    .update(JSON.stringify([article.title || '', article.content]))
+    .digest('hex');
+  return { article, chunks, sourceHash };
+}
+
+export async function getSavedArticleTranslation(request, response) {
+  if (request.user?.role !== 'admin') {
+    throw new ApiError(403, 'You do not have permission for this action.');
+  }
+  const { chunks, sourceHash } = await getFullTranslationContext(request);
+  const savedParts = await ArticleTranslationChunk.find({
+    article: request.params.id,
+    user: request.user._id,
+    sourceHash,
+  });
+  const byCursor = new Map(savedParts.map((part) => [part.cursor, part.text]));
+  const translatedParts = [];
+  while (translatedParts.length < chunks.length && byCursor.get(translatedParts.length)?.trim()) {
+    translatedParts.push(byCursor.get(translatedParts.length).trim());
+  }
+  response.json({ data: {
+    text: translatedParts.join(' '),
+    nextCursor: translatedParts.length === chunks.length ? null : translatedParts.length,
+    totalChunks: chunks.length,
+  } });
+}
+
+export async function translateArticleChunk(request, response) {
+  if (request.user?.role !== 'admin') {
+    throw new ApiError(403, 'You do not have permission for this action.');
+  }
+  const { article, chunks, sourceHash } = await getFullTranslationContext(request);
+  const cursor = request.body.cursor;
   if (cursor >= chunks.length) throw new ApiError(400, 'The translation position is invalid.');
+
+  const cacheFilter = {
+    article: request.params.id,
+    user: request.user._id,
+    sourceHash,
+    cursor,
+  };
+  const cached = await ArticleTranslationChunk.findOne(cacheFilter);
+  if (cached?.text?.trim()) {
+    response.json({ data: {
+      text: cached.text.trim(),
+      nextCursor: cursor + 1 < chunks.length ? cursor + 1 : null,
+      totalChunks: chunks.length,
+    } });
+    return;
+  }
 
   const prompt = `Translate the TARGET PART of this English article into natural, accurate Vietnamese prose. Translate every idea without summarizing, inventing details, or adding explanations. Use the title and surrounding English context only to resolve meaning; do not translate the context. Keep sentences coherent with the rest of the article. Return only the Vietnamese translation of TARGET PART, with no timestamps, speaker markers, headings, or markdown. Article title: ${JSON.stringify(article.title || '')}. Previous English context: ${JSON.stringify(chunks[cursor - 1]?.slice(-250) || '')}. TARGET PART: ${JSON.stringify(chunks[cursor])}. Following English context: ${JSON.stringify(chunks[cursor + 1]?.slice(0, 250) || '')}.`;
   const { response: upstream, model } = await requestGemini(prompt, false, request.signal, 'full_article', true);
@@ -99,6 +148,14 @@ export async function translateArticleChunk(request, response) {
     throw new ApiError(502, 'AI returned an incomplete article translation. Please try again.');
   }
   if (!translatedText) throw new ApiError(502, 'AI returned an empty article translation.');
+  try {
+    await ArticleTranslationChunk.create({ ...cacheFilter, text: translatedText });
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+    const existing = await ArticleTranslationChunk.findOne(cacheFilter);
+    if (!existing?.text?.trim()) throw error;
+    translatedText = existing.text.trim();
+  }
   response.json({ data: {
     text: translatedText,
     nextCursor: cursor + 1 < chunks.length ? cursor + 1 : null,

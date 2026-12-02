@@ -10,6 +10,7 @@ import {
 import rateLimit from "express-rate-limit";
 import {
   explainSelection,
+  getSavedArticleTranslation,
   translateArticleChunk,
   translateSegment,
 } from "../controllers/article-ai-controller.js";
@@ -50,6 +51,11 @@ router.post(
   translationLimit,
   validateBody(articleTranslationSchema),
   asyncHandler(translateSegment),
+);
+router.get(
+  "/:id/translation",
+  requireRole("admin"),
+  asyncHandler(getSavedArticleTranslation),
 );
 router.post(
   "/:id/translate-full",

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { translateArticleChunk } from '../src/controllers/article-ai-controller.js';
+import { getSavedArticleTranslation, translateArticleChunk } from '../src/controllers/article-ai-controller.js';
+import { deleteArticle } from '../src/controllers/article-controller.js';
 import { Article } from '../src/models/Article.js';
+import { ArticleTranslationChunk } from '../src/models/ArticleTranslationChunk.js';
 import { getPlainArticleText, getTranslationChunks } from '../src/utils/article-translation.js';
 
 test('removes transcript markers while keeping spoken clock times', () => {
@@ -32,7 +34,16 @@ test('translates an owned article without sending timestamps to Gemini', async (
     assert.deepEqual(filter, { _id: 'article-id', user: 'user-id' });
     return { content: '0:00\tHello there.\n0:04\tHow are you?' };
   });
+  let savedPart;
+  context.mock.method(ArticleTranslationChunk, 'findOne', async () => savedPart);
+  context.mock.method(ArticleTranslationChunk, 'find', async () => savedPart ? [savedPart] : []);
+  context.mock.method(ArticleTranslationChunk, 'create', async (part) => {
+    savedPart = part;
+    return part;
+  });
+  let aiCalls = 0;
   context.mock.method(globalThis, 'fetch', async (_url, options) => {
+    aiCalls += 1;
     const body = JSON.parse(options.body);
     const prompt = body.contents[0].parts[0].text;
     assert.match(prompt, /Hello there\. How are you\?/u);
@@ -54,6 +65,21 @@ test('translates an owned article without sending timestamps to Gemini', async (
     nextCursor: null,
     totalChunks: 1,
   });
+  assert.equal(savedPart.cursor, 0);
+  assert.equal(savedPart.sourceHash.length, 64);
+  const savedResponse = { json(payload) { this.payload = payload; } };
+  await getSavedArticleTranslation({ params: { id: 'article-id' }, user: { _id: 'user-id', role: 'admin' } }, savedResponse);
+  assert.deepEqual(savedResponse.payload.data, {
+    text: 'Xin chào. Bạn khỏe không?',
+    nextCursor: null,
+    totalChunks: 1,
+  });
+  const repeatResponse = { json(payload) { this.payload = payload; } };
+  await translateArticleChunk({
+    params: { id: 'article-id' }, user: { _id: 'user-id', role: 'admin' }, body: { cursor: 0 },
+  }, repeatResponse);
+  assert.deepEqual(repeatResponse.payload.data, response.payload.data);
+  assert.equal(aiCalls, 1);
   assert.equal(tokenLog?.[0], 'Gemini token usage');
   assert.deepEqual({
     operation: tokenLog?.[1]?.operation,
@@ -63,6 +89,43 @@ test('translates an owned article without sending timestamps to Gemini', async (
     totalTokens: tokenLog?.[1]?.totalTokens,
   }, { operation: 'full_article', inputTokens: 80, outputTokens: 20, thinkingTokens: 5, totalTokens: 105 });
   assert.doesNotMatch(JSON.stringify(tokenLog), /test-key|Hello there/u);
+});
+
+test('resumes a partially saved translation from the next article chunk', async (context) => {
+  const content = '0:00\t' + 'A complete sentence. '.repeat(450);
+  const chunks = getTranslationChunks(content);
+  assert.equal(chunks.length, 2);
+  context.mock.method(Article, 'findOne', async () => ({ title: 'Lesson', content }));
+  context.mock.method(ArticleTranslationChunk, 'find', async () => [{ cursor: 0, text: 'Phần đầu tiên.' }]);
+  context.mock.method(globalThis, 'fetch', async () => {
+    assert.fail('Checking a saved translation must not call Gemini');
+  });
+  const response = { json(payload) { this.payload = payload; } };
+
+  await getSavedArticleTranslation({ params: { id: 'article-id' }, user: { _id: 'user-id', role: 'admin' } }, response);
+  assert.deepEqual(response.payload.data, {
+    text: 'Phần đầu tiên.',
+    nextCursor: 1,
+    totalChunks: 2,
+  });
+});
+
+test('does not use a saved translation after the article title changes', async (context) => {
+  let title = 'Original title';
+  let originalHash;
+  context.mock.method(Article, 'findOne', async () => ({ title, content: '0:00\tHello there.' }));
+  context.mock.method(ArticleTranslationChunk, 'find', async ({ sourceHash }) => {
+    if (!originalHash) originalHash = sourceHash;
+    return sourceHash === originalHash ? [{ cursor: 0, text: 'Xin chào.' }] : [];
+  });
+  const request = { params: { id: 'article-id' }, user: { _id: 'user-id', role: 'admin' } };
+  const response = { json(payload) { this.payload = payload; } };
+
+  await getSavedArticleTranslation(request, response);
+  assert.equal(response.payload.data.nextCursor, null);
+  title = 'Updated title';
+  await getSavedArticleTranslation(request, response);
+  assert.deepEqual(response.payload.data, { text: '', nextCursor: 0, totalChunks: 1 });
 });
 
 test('rejects translation cursors beyond the owned article', async (context) => {
@@ -82,6 +145,8 @@ test('returns the next cursor for a long article and rejects truncated AI output
     else process.env.GEMINI_API_KEY = previousKey;
   });
   context.mock.method(Article, 'findOne', async () => ({ content: '0:00\t' + 'A complete sentence. '.repeat(600) }));
+  context.mock.method(ArticleTranslationChunk, 'findOne', async () => null);
+  context.mock.method(ArticleTranslationChunk, 'create', async () => ({}));
   context.mock.method(globalThis, 'fetch', async () => Response.json({
     candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'Một phần của bài viết.' }] } }],
   }));
@@ -94,6 +159,7 @@ test('returns the next cursor for a long article and rejects truncated AI output
 
   context.mock.restoreAll();
   context.mock.method(Article, 'findOne', async () => ({ content: '0:00\tHello.' }));
+  context.mock.method(ArticleTranslationChunk, 'findOne', async () => null);
   context.mock.method(globalThis, 'fetch', async () => Response.json({
     candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: 'Xin chào' }] } }],
   }));
@@ -111,4 +177,21 @@ test('denies full-article translation to regular users before accessing the arti
     user: { _id: 'user-id', role: 'user' },
     body: { cursor: 0 },
   }, {}), { statusCode: 403 });
+  await assert.rejects(getSavedArticleTranslation({
+    params: { id: 'article-id' },
+    user: { _id: 'user-id', role: 'user' },
+  }, {}), { statusCode: 403 });
+});
+
+test('deleting an article also removes its saved translation chunks', async (context) => {
+  context.mock.method(Article, 'findOneAndDelete', async () => ({ _id: 'article-id', id: 'article-id' }));
+  let deletedFilter;
+  context.mock.method(ArticleTranslationChunk, 'deleteMany', async (filter) => {
+    deletedFilter = filter;
+  });
+  const response = { json(payload) { this.payload = payload; } };
+
+  await deleteArticle({ params: { id: 'article-id' }, user: { _id: 'user-id' } }, response);
+  assert.deepEqual(deletedFilter, { article: 'article-id', user: 'user-id' });
+  assert.deepEqual(response.payload, { data: { id: 'article-id' } });
 });

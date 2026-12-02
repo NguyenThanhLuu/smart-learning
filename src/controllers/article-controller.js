@@ -1,4 +1,5 @@
 import { Article } from '../models/Article.js';
+import { ArticleTranslationChunk } from '../models/ArticleTranslationChunk.js';
 import { ApiError } from '../utils/api-error.js';
 import { normalizeArticleContent } from '../utils/normalize-article-content.js';
 import {
@@ -93,5 +94,6 @@ export async function deleteArticle(request, response) {
     throw new ApiError(404, 'Article could not be deleted.');
   }
 
+  await ArticleTranslationChunk.deleteMany({ article: article._id, user: request.user._id });
   response.json({ data: { id: article.id } });
 }
