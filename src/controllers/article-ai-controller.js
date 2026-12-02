@@ -1,15 +1,13 @@
 import { Article } from '../models/Article.js';
 import { ApiError } from '../utils/api-error.js';
 import { getTranslationChunks } from '../utils/article-translation.js';
+import { requestGeminiContent } from '../utils/gemini-request.js';
 
-const MODEL = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
-const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
-
-function logGeminiUsage(operation, usage) {
+function logGeminiUsage(operation, usage, model) {
   if (!usage || !Number.isFinite(usage.totalTokenCount)) return;
   console.info('Gemini token usage', {
     operation,
-    model: MODEL,
+    model,
     inputTokens: usage.promptTokenCount || 0,
     outputTokens: usage.candidatesTokenCount || 0,
     thinkingTokens: usage.thoughtsTokenCount || 0,
@@ -39,43 +37,30 @@ async function getContext(request) {
   };
 }
 
-async function requestGemini(prompt, stream, signal, plainText = false) {
-  if (!process.env.GEMINI_API_KEY?.trim()) {
-    throw new ApiError(503, 'AI translation is not configured.');
-  }
-  let upstream;
-  try {
-    upstream = await fetch(`${GEMINI_URL}${encodeURIComponent(MODEL)}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': process.env.GEMINI_API_KEY,
-      },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: stream || plainText ? { temperature: 0.2 } : {
-          temperature: 0.2,
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: 'OBJECT',
-            properties: {
-              pronunciation: { type: 'STRING' },
-              meaning: { type: 'STRING' },
-            },
-            required: ['pronunciation', 'meaning'],
+async function requestGemini(prompt, stream, signal, operation, plainText = false) {
+  return requestGeminiContent({
+    body: {
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: stream || plainText ? { temperature: 0.2 } : {
+        temperature: 0.2,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'OBJECT',
+          properties: {
+            pronunciation: { type: 'STRING' },
+            meaning: { type: 'STRING' },
           },
+          required: ['pronunciation', 'meaning'],
         },
-      }),
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(45_000)]) : AbortSignal.timeout(45_000),
-    });
-  } catch {
-    throw new ApiError(502, 'AI translation is temporarily unavailable.');
-  }
-
-  if (!upstream.ok) {
-    throw new ApiError(upstream.status === 429 ? 429 : 502, 'AI translation is temporarily unavailable.');
-  }
-  return upstream;
+      },
+    },
+    stream,
+    signal,
+    timeoutMs: 45_000,
+    operation,
+    notConfiguredMessage: 'AI translation is not configured.',
+    unavailableMessage: 'AI translation is temporarily unavailable.',
+  });
 }
 
 export async function translateArticleChunk(request, response) {
@@ -94,12 +79,12 @@ export async function translateArticleChunk(request, response) {
   if (cursor >= chunks.length) throw new ApiError(400, 'The translation position is invalid.');
 
   const prompt = `Translate the TARGET PART of this English article into natural, accurate Vietnamese prose. Translate every idea without summarizing, inventing details, or adding explanations. Use the title and surrounding English context only to resolve meaning; do not translate the context. Keep sentences coherent with the rest of the article. Return only the Vietnamese translation of TARGET PART, with no timestamps, speaker markers, headings, or markdown. Article title: ${JSON.stringify(article.title || '')}. Previous English context: ${JSON.stringify(chunks[cursor - 1]?.slice(-250) || '')}. TARGET PART: ${JSON.stringify(chunks[cursor])}. Following English context: ${JSON.stringify(chunks[cursor + 1]?.slice(0, 250) || '')}.`;
-  const upstream = await requestGemini(prompt, false, request.signal, true);
+  const { response: upstream, model } = await requestGemini(prompt, false, request.signal, 'full_article', true);
   let translatedText;
   let finishReason;
   try {
     const payload = await upstream.json();
-    logGeminiUsage('full_article', payload.usageMetadata);
+    logGeminiUsage('full_article', payload.usageMetadata, model);
     finishReason = payload.candidates?.[0]?.finishReason;
     translatedText = payload.candidates?.[0]?.content?.parts
       ?.filter((part) => !part.thought)
@@ -124,11 +109,11 @@ export async function translateArticleChunk(request, response) {
 export async function explainSelection(request, response) {
   const { text, context } = await getContext(request);
   const prompt = `You help a Vietnamese learner understand English in context. Selected English: ${JSON.stringify(text)}. Article context: ${JSON.stringify(context)}. Return a JSON object with pronunciation and meaning. meaning is natural Vietnamese, accurate to this context. pronunciation is a broad General American English IPA transcription of the selected word or entire phrase. Use IPA symbols, primary stress where appropriate, and pronounce grammatical endings such as final /s/ and /z/. For example, lots is /lɑts/ and hello my name is /həˈloʊ maɪ neɪm/. Return the IPA transcription without surrounding slashes, phonetic respelling, labels, or explanations.`;
-  const upstream = await requestGemini(prompt, false, request.signal);
+  const { response: upstream, model } = await requestGemini(prompt, false, request.signal, 'selection');
   let result;
   try {
     const payload = await upstream.json();
-    logGeminiUsage('selection', payload.usageMetadata);
+    logGeminiUsage('selection', payload.usageMetadata, model);
     result = JSON.parse(payload.candidates?.[0]?.content?.parts?.filter((part) => !part.thought).map((part) => part.text || '').join('') || '');
   } catch {
     throw new ApiError(502, 'AI returned an invalid translation.');
@@ -148,7 +133,7 @@ export async function translateSegment(request, response) {
   const prompt = `Translate ONLY the English caption below into Vietnamese. Previous context is for understanding word meanings only. Never translate, summarize, or add details from the context. Keep the translation close to the caption's length. Preserve repeated words, hesitations, and incomplete phrases. If the caption ends mid-sentence, leave the Vietnamese unfinished rather than inventing the rest. Return only the translation, with no explanation or markdown. Previous context: ${JSON.stringify(precedingContext)}. Caption to translate: ${JSON.stringify(text)}.`;
   const controller = new AbortController();
   response.on('close', () => controller.abort());
-  const upstream = await requestGemini(prompt, true, controller.signal);
+  const { response: upstream, model } = await requestGemini(prompt, true, controller.signal, 'segment');
   response.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   response.setHeader('Cache-Control', 'no-cache, no-transform');
   response.flushHeaders();
@@ -179,7 +164,7 @@ export async function translateSegment(request, response) {
         }
       }
     }
-    logGeminiUsage('segment', usage);
+    logGeminiUsage('segment', usage, model);
     response.write(`data: ${JSON.stringify(output.trim() ? { done: true } : { error: 'AI returned an empty translation.' })}\n\n`);
   } catch {
     if (!response.destroyed) {

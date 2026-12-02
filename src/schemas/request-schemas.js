@@ -51,6 +51,18 @@ export const articleFullTranslationSchema = z.object({
   cursor: z.number().int().min(0).max(2000),
 });
 
+export const vocabularySuggestionSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+});
+
+export const writingSessionSchema = z.object({
+  topic: z.string().trim().min(1).max(40),
+});
+
+export const writingMessageSchema = z.object({
+  text: z.string().trim().min(1, 'Write a message first.').max(1000, 'Keep your message under 1000 characters.'),
+});
+
 const vocabularyFieldsSchema = z.object({
   name: z
     .string()

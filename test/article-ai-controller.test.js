@@ -88,6 +88,55 @@ test('streams Gemini text chunks as translation events', async (context) => {
   ]);
 });
 
+test('uses the fallback model before starting a translation stream after a 503', async (context) => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  const previousModel = process.env.GEMINI_MODEL;
+  const previousFallback = process.env.GEMINI_FALLBACK_MODEL;
+  process.env.GEMINI_API_KEY = 'test-key';
+  process.env.GEMINI_MODEL = 'gemini-3.1-flash-lite';
+  process.env.GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
+  context.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+    if (previousModel === undefined) delete process.env.GEMINI_MODEL;
+    else process.env.GEMINI_MODEL = previousModel;
+    if (previousFallback === undefined) delete process.env.GEMINI_FALLBACK_MODEL;
+    else process.env.GEMINI_FALLBACK_MODEL = previousFallback;
+  });
+  context.mock.method(Article, 'findOne', async () => article);
+  context.mock.method(console, 'warn', () => {});
+  context.mock.method(console, 'info', () => {});
+  const urls = [];
+  context.mock.method(globalThis, 'fetch', async (url) => {
+    urls.push(url);
+    if (urls.length === 1) {
+      return { ok: false, status: 503, json: async () => ({ error: { status: 'UNAVAILABLE' } }) };
+    }
+    return {
+      ok: true,
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('data: {"candidates":[{"content":{"parts":[{"text":"Rất nhiều"}]}}]}\n\n'));
+          controller.close();
+        },
+      }),
+    };
+  });
+  const events = [];
+  const response = {
+    on() {},
+    setHeader() {},
+    flushHeaders() {},
+    write(chunk) { events.push(JSON.parse(chunk.slice(6))); },
+    end() {},
+  };
+
+  await translateSegment({ ...request, body: { text: request.body.segment, segment: request.body.segment } }, response);
+  assert.match(urls[0], /gemini-3\.1-flash-lite:streamGenerateContent\?alt=sse$/);
+  assert.match(urls[1], /gemini-3\.5-flash-lite:streamGenerateContent\?alt=sse$/);
+  assert.deepEqual(events, [{ text: 'Rất nhiều' }, { done: true }]);
+});
+
 test('stops a translation that grows far beyond the selected caption', async (context) => {
   const previousKey = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'test-key';

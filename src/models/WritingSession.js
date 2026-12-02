@@ -1,0 +1,25 @@
+import mongoose from 'mongoose';
+
+const correctionSchema = new mongoose.Schema({
+  original: { type: String, required: true, maxlength: 400 },
+  suggestion: { type: String, required: true, maxlength: 400 },
+  explanation: { type: String, required: true, maxlength: 700 },
+}, { _id: false });
+
+const messageSchema = new mongoose.Schema({
+  role: { type: String, enum: ['user', 'assistant'], required: true },
+  text: { type: String, required: true, maxlength: 2000 },
+  corrections: { type: [correctionSchema], default: [] },
+  needsRewrite: { type: Boolean, default: false },
+}, { _id: true, timestamps: true });
+
+const writingSessionSchema = new mongoose.Schema({
+  user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  topic: { type: String, required: true },
+  revision: { type: Number, default: 0 },
+  messages: { type: [messageSchema], default: [] },
+}, { timestamps: true });
+
+writingSessionSchema.index({ user: 1, updatedAt: -1 });
+
+export const WritingSession = mongoose.model('WritingSession', writingSessionSchema);

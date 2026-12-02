@@ -42,6 +42,12 @@ API mặc định chạy tại `http://localhost:5000`. Kiểm tra bằng
 
 Frontend dev kết nối trực tiếp tới URL trong `FE/.env`. Bản build production dùng URL trong `FE/.env.production` theo mặc định. [Cấu hình frontend](../FE/README.md#build-production)
 
+## Model AI dự phòng
+
+Backend dùng `GEMINI_MODEL` làm model chính (`gemini-3.1-flash-lite` mặc định) và `GEMINI_FALLBACK_MODEL` làm model dự phòng (`gemini-3.5-flash-lite` mặc định). Khi model chính trả HTTP 503, backend chờ ngắn rồi thử model dự phòng trong cùng giới hạn thời gian của request. Chức năng này áp dụng cho dịch bài, tra từ, gợi ý từ vựng và Writing tutor. Backend không gọi cả hai model cho một request thành công, và không chuyển model khi gặp HTTP 429 do hạn mức. Nếu hai model đều lỗi, API vẫn trả lỗi để người dùng thử lại. Đặt `GEMINI_FALLBACK_MODEL=` để tắt chuyển model, hoặc đặt cùng giá trị với `GEMINI_MODEL`.
+
+`BE/.env` dùng cho local. Trên Vercel, biến dự phòng là tùy chọn vì backend đã có giá trị mặc định; khi đổi biến môi trường, cần redeploy backend. Hạn mức và chi phí phụ thuộc model cùng usage tier của project Google AI Studio.
+
 ## Lấy phụ đề YouTube qua Supadata
 
 Đặt `SUPADATA_API_KEY` trong `BE/.env` khi chạy local và trong **Environment Variables** của dự án backend trên Vercel, rồi redeploy backend. Chỉ đặt key ở backend; không đưa vào frontend hoặc commit vào repo. Xóa biến `YOUTUBE_PROXY_URL` cũ trên Vercel vì backend không còn dùng proxy.
