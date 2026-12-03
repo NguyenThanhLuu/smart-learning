@@ -5,6 +5,7 @@ import { ArticleTranslationChunk } from '../models/ArticleTranslationChunk.js';
 import { ApiError } from '../utils/api-error.js';
 import { getTranslationChunks } from '../utils/article-translation.js';
 import { requestGeminiContent } from '../utils/gemini-request.js';
+import { getNativeLanguage } from '../utils/native-language.js';
 
 function logGeminiUsage(operation, usage, model) {
   if (!usage || !Number.isFinite(usage.totalTokenCount)) return;
@@ -75,10 +76,13 @@ async function getFullTranslationContext(request) {
   const chunks = getTranslationChunks(article.content);
   if (!chunks.length) throw new ApiError(422, 'This article has no text to translate.');
   if (chunks.length > 2001) throw new ApiError(422, 'This article is too long to translate.');
+  const language = getNativeLanguage(request);
   const sourceHash = createHash('sha256')
-    .update(JSON.stringify([article.title || '', article.content]))
+    .update(JSON.stringify(language.code === 'vi'
+      ? [article.title || '', article.content]
+      : [article.title || '', article.content, language.code]))
     .digest('hex');
-  return { article, chunks, sourceHash };
+  return { article, chunks, sourceHash, language };
 }
 
 export async function getSavedArticleTranslation(request, response) {
@@ -107,7 +111,7 @@ export async function translateArticleChunk(request, response) {
   if (request.user?.role !== 'admin' && request.user?.permissions?.fullArticleTranslation !== true) {
     throw new ApiError(403, 'You do not have permission for this action.');
   }
-  const { article, chunks, sourceHash } = await getFullTranslationContext(request);
+  const { article, chunks, sourceHash, language } = await getFullTranslationContext(request);
   const cursor = request.body.cursor;
   if (cursor >= chunks.length) throw new ApiError(400, 'The translation position is invalid.');
 
@@ -127,7 +131,7 @@ export async function translateArticleChunk(request, response) {
     return;
   }
 
-  const prompt = `Translate the TARGET PART of this English article into natural, accurate Vietnamese prose. Translate every idea without summarizing, inventing details, or adding explanations. Use the title and surrounding English context only to resolve meaning; do not translate the context. Keep sentences coherent with the rest of the article. Return only the Vietnamese translation of TARGET PART, with no timestamps, speaker markers, headings, or markdown. Article title: ${JSON.stringify(article.title || '')}. Previous English context: ${JSON.stringify(chunks[cursor - 1]?.slice(-250) || '')}. TARGET PART: ${JSON.stringify(chunks[cursor])}. Following English context: ${JSON.stringify(chunks[cursor + 1]?.slice(0, 250) || '')}.`;
+  const prompt = `Translate the TARGET PART of this English article into natural, accurate ${language.name} prose. Translate every idea without summarizing, inventing details, or adding explanations. Use the title and surrounding English context only to resolve meaning; do not translate the context. Keep sentences coherent with the rest of the article. Return only the ${language.name} translation of TARGET PART, with no timestamps, speaker markers, headings, or markdown. Article title: ${JSON.stringify(article.title || '')}. Previous English context: ${JSON.stringify(chunks[cursor - 1]?.slice(-250) || '')}. TARGET PART: ${JSON.stringify(chunks[cursor])}. Following English context: ${JSON.stringify(chunks[cursor + 1]?.slice(0, 250) || '')}.`;
   const { response: upstream, model } = await requestGemini(prompt, false, request.signal, 'full_article', true);
   let translatedText;
   let finishReason;
@@ -165,7 +169,8 @@ export async function translateArticleChunk(request, response) {
 
 export async function explainSelection(request, response) {
   const { text, context } = await getContext(request);
-  const prompt = `You help a Vietnamese learner understand English in context. Selected English: ${JSON.stringify(text)}. Article context: ${JSON.stringify(context)}. Return a JSON object with pronunciation and meaning. meaning is natural Vietnamese, accurate to this context. pronunciation is a broad General American English IPA transcription of the selected word or entire phrase. Use IPA symbols, primary stress where appropriate, and pronounce grammatical endings such as final /s/ and /z/. For example, lots is /lɑts/ and hello my name is /həˈloʊ maɪ neɪm/. Return the IPA transcription without surrounding slashes, phonetic respelling, labels, or explanations.`;
+  const language = getNativeLanguage(request);
+  const prompt = `You help a ${language.name} learner understand English in context. Selected English: ${JSON.stringify(text)}. Article context: ${JSON.stringify(context)}. Return a JSON object with pronunciation and meaning. meaning is natural ${language.name}, accurate to this context. pronunciation is a broad General American English IPA transcription of the selected word or entire phrase. Use IPA symbols, primary stress where appropriate, and pronounce grammatical endings such as final /s/ and /z/. For example, lots is /lɑts/ and hello my name is /həˈloʊ maɪ neɪm/. Return the IPA transcription without surrounding slashes, phonetic respelling, labels, or explanations.`;
   const { response: upstream, model } = await requestGemini(prompt, false, request.signal, 'selection');
   let result;
   try {
@@ -187,7 +192,8 @@ export async function explainSelection(request, response) {
 
 export async function translateSegment(request, response) {
   const { text, precedingContext } = await getContext(request);
-  const prompt = `Translate ONLY the English caption below into Vietnamese. Previous context is for understanding word meanings only. Never translate, summarize, or add details from the context. Keep the translation close to the caption's length. Preserve repeated words, hesitations, and incomplete phrases. If the caption ends mid-sentence, leave the Vietnamese unfinished rather than inventing the rest. Return only the translation, with no explanation or markdown. Previous context: ${JSON.stringify(precedingContext)}. Caption to translate: ${JSON.stringify(text)}.`;
+  const language = getNativeLanguage(request);
+  const prompt = `Translate ONLY the English caption below into ${language.name}. Previous context is for understanding word meanings only. Never translate, summarize, or add details from the context. Keep the translation close to the caption's length. Preserve repeated words, hesitations, and incomplete phrases. If the caption ends mid-sentence, leave the ${language.name} unfinished rather than inventing the rest. Return only the translation, with no explanation or markdown. Previous context: ${JSON.stringify(precedingContext)}. Caption to translate: ${JSON.stringify(text)}.`;
   const controller = new AbortController();
   response.on('close', () => controller.abort());
   const { response: upstream, model } = await requestGemini(prompt, true, controller.signal, 'segment');

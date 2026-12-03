@@ -129,6 +129,20 @@ test('does not use a saved translation after the article title changes', async (
   assert.deepEqual(response.payload.data, { text: '', nextCursor: 0, totalChunks: 1 });
 });
 
+test('keeps full article translations separate for each native language', async (context) => {
+  context.mock.method(Article, 'findOne', async () => ({ title: 'Lesson', content: '0:00\tHello there.' }));
+  const hashes = [];
+  context.mock.method(ArticleTranslationChunk, 'find', async ({ sourceHash }) => {
+    hashes.push(sourceHash);
+    return [];
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  const base = { params: { id: 'article-id' }, user: { _id: 'user-id', role: 'admin' } };
+  await getSavedArticleTranslation(base, response);
+  await getSavedArticleTranslation({ ...base, headers: { 'x-native-language': 'es' } }, response);
+  assert.notEqual(hashes[0], hashes[1]);
+});
+
 test('rejects translation cursors beyond the owned article', async (context) => {
   context.mock.method(Article, 'findOne', async () => ({ content: '0:00\tHello.' }));
   await assert.rejects(translateArticleChunk({

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { Article } from '../models/Article.js';
 import { ArticleNarrationChunk } from '../models/ArticleNarrationChunk.js';
 import { articleContainsNarrationText } from '../utils/article-narration-source.js';
+import { detectSpeechLanguage } from '../utils/speech-language.js';
 import { ApiError } from '../utils/api-error.js';
 
 const SPEECH_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
@@ -51,7 +52,7 @@ function getAudio(payload) {
   return audio;
 }
 
-async function requestSpeech({ key, model, text, signal, timeoutMs, attempt }) {
+async function requestSpeech({ key, model, text, language, signal, timeoutMs, attempt }) {
   const startedAt = Date.now();
   let upstream;
   try {
@@ -63,7 +64,9 @@ async function requestSpeech({ key, model, text, signal, timeoutMs, attempt }) {
         input: [{ type: 'user_input', content: [{
           type: 'text',
           text,
-          annotations: [{ type: 'speech_metadata', style: 'Clear General American English pronunciation, warm female voice, natural teaching pace.' }],
+          annotations: [{ type: 'speech_metadata', style: language === 'vi-VN'
+            ? 'Read in natural native Vietnamese with clear Vietnamese tones, warm female voice, and natural pacing.'
+            : 'Clear General American English pronunciation, warm female voice, natural teaching pace.' }],
         }] }],
         response_format: { type: 'audio' },
         generation_config: { speech_config: [{ voice: 'Kore' }] },
@@ -91,6 +94,7 @@ async function generateSpeechAudio(request) {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) throw new ApiError(503, 'AI speech is not configured.');
   const [primary, fallback] = getSpeechModels();
+  const language = request.speechLanguage || detectSpeechLanguage(request.body.text);
   const deadline = Date.now() + SPEECH_DEADLINE_MS;
   let lastStatus;
   let allowFallback = true;
@@ -100,7 +104,7 @@ async function generateSpeechAudio(request) {
     const remaining = deadline - Date.now();
     const timeoutMs = Math.min(30_000, remaining - (fallback ? FALLBACK_RESERVE_MS : 0));
     if (timeoutMs < MIN_ATTEMPT_MS) break;
-    const result = await requestSpeech({ key, model: primary, text: request.body.text, signal: request.signal, timeoutMs, attempt });
+    const result = await requestSpeech({ key, model: primary, text: request.body.text, language, signal: request.signal, timeoutMs, attempt });
     if (result.audio) {
       return result.audio;
     }
@@ -119,7 +123,7 @@ async function generateSpeechAudio(request) {
   if (fallback && allowFallback && !request.signal?.aborted) {
     const timeoutMs = deadline - Date.now();
     if (timeoutMs >= MIN_ATTEMPT_MS) {
-      const result = await requestSpeech({ key, model: fallback, text: request.body.text, signal: request.signal, timeoutMs, attempt: 1 });
+      const result = await requestSpeech({ key, model: fallback, text: request.body.text, language, signal: request.signal, timeoutMs, attempt: 1 });
       if (result.audio) {
         console.info('AI speech fallback succeeded', { model: fallback });
         return result.audio;
@@ -139,6 +143,7 @@ export async function generateArticleSpeech(request, response) {
   const article = await Article.findOne({ _id: request.params.id, user: request.user._id });
   if (!article) throw new ApiError(404, 'Article could not be loaded.');
   const selection = request.body.text.replace(/\s+/gu, ' ');
+  const articleLanguage = detectSpeechLanguage(article.content);
   if (!articleContainsNarrationText(article.content, selection)) {
     throw new ApiError(400, 'The spoken text must belong to this article.');
   }
@@ -146,7 +151,7 @@ export async function generateArticleSpeech(request, response) {
     article: article._id,
     user: request.user._id,
     sourceHash: hashText(article.content),
-    textHash: hashText(selection),
+    textHash: hashText(articleLanguage === 'vi-VN' ? `vi-VN:${selection}` : selection),
   };
   try {
     const cached = await ArticleNarrationChunk.findOne(cacheFilter);
@@ -166,7 +171,7 @@ export async function generateArticleSpeech(request, response) {
     return;
   }
 
-  const audio = await generateSpeechAudio(request);
+  const audio = await generateSpeechAudio({ ...request, speechLanguage: articleLanguage });
   const audioBuffer = Buffer.from(audio, 'base64');
   if (audioBuffer.length <= MAX_CACHED_CHUNK_BYTES) {
     try {

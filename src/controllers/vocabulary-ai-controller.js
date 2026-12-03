@@ -1,6 +1,7 @@
 import { Vocabulary } from '../models/Vocabulary.js';
 import { ApiError } from '../utils/api-error.js';
 import { generateGeminiJson } from '../utils/gemini-json.js';
+import { getNativeLanguage } from '../utils/native-language.js';
 
 const suggestionSchema = {
   type: 'OBJECT',
@@ -13,11 +14,12 @@ const suggestionSchema = {
 
 export async function suggestVocabulary(request, response) {
   const word = request.body.name.trim().replace(/\s+/gu, ' ');
+  const language = getNativeLanguage(request);
   const existing = await Vocabulary.exists({ name: word.toLowerCase(), user: request.user._id });
   if (existing) throw new ApiError(409, 'This word is already saved.');
   const result = await generateGeminiJson({
     operation: 'vocabulary_suggestion',
-    prompt: `Help a Vietnamese learner add this English word or phrase to their vocabulary. Input: ${JSON.stringify(word)}. Return only a JSON object. pronunciation: broad General American IPA for the complete input, without surrounding slashes; include stress and final sounds such as /s/ or /z/. meaning: a concise, natural Vietnamese meaning. With no sentence context, use the most common meaning. Do not invent a context or add explanations.`,
+    prompt: `Help a ${language.name} learner add this English word or phrase to their vocabulary. Input: ${JSON.stringify(word)}. Return only a JSON object. pronunciation: broad General American IPA for the complete input, without surrounding slashes; include stress and final sounds such as /s/ or /z/. meaning: a concise, natural ${language.name} meaning. With no sentence context, use the most common meaning. Do not invent a context or add explanations.`,
     schema: suggestionSchema,
     maxOutputTokens: 220,
     signal: request.signal,

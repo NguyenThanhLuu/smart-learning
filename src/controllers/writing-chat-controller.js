@@ -2,6 +2,7 @@ import { WritingSession } from '../models/WritingSession.js';
 import { ApiError } from '../utils/api-error.js';
 import { generateGeminiJson } from '../utils/gemini-json.js';
 import { getWritingTopic, WRITING_TOPICS } from '../utils/writing-topics.js';
+import { getNativeLanguage } from '../utils/native-language.js';
 
 const tutorSchema = {
   type: 'OBJECT',
@@ -73,6 +74,7 @@ export async function getWritingSession(request, response) {
 }
 
 export async function sendWritingMessage(request, response) {
+  const language = getNativeLanguage(request);
   const session = await WritingSession.findOne({ _id: request.params.id, user: request.user._id });
   if (!session) throw new ApiError(404, 'Conversation could not be found.');
   const topic = getWritingTopic(session.topic);
@@ -94,7 +96,7 @@ export async function sendWritingMessage(request, response) {
   }));
   const result = await generateGeminiJson({
     operation: 'writing_tutor',
-    prompt: `You are a rigorous but respectful English writing tutor for a Vietnamese learner. Topic: ${topic.title}. Inspect every sentence in the learner's new message for objective errors, including small spelling, grammar, tense, articles, prepositions, agreement, capitalization, punctuation, and contextually wrong words. Do not mark valid English as wrong merely because another style sounds nicer. Report EVERY distinct error in corrections; never stop at three. Each correction must quote the exact mistaken excerpt, show the minimal correct replacement, and explain the rule concisely in Vietnamese. If several errors overlap, group them into one clear correction without omitting any issue. Do not silently fix an error or claim an incorrect answer is correct. Recent conversation JSON: ${JSON.stringify(history)}. Previous answer needs a rewrite: ${pendingRewrite}. ${pendingRewrite ? `Previous learner answer: ${JSON.stringify(previousLearnerMessage?.text || '')}. Outstanding corrections: ${JSON.stringify(lastTutorMessage?.corrections || [])}. The next message must rewrite that previous answer with the same meaning and fix every outstanding issue. Set revisionAccepted true only if it is a complete, relevant rewrite AND every earlier and new objective error has been fixed. Acknowledgements, unrelated answers, copied fragments, or partially fixed sentences are not accepted.` : 'Set revisionAccepted true; this is a new answer.'} Learner's new message: ${JSON.stringify(text)}. Return JSON with reply (a short supportive statement, no question), corrections (all remaining/new errors), revisionAccepted, and nextQuestion (exactly one relevant English question ONLY if the answer is error-free and any required rewrite is accepted; otherwise empty string). Keep each explanation brief and do not use markdown.`,
+    prompt: `You are a rigorous but respectful English writing tutor for a ${language.name} learner. Topic: ${topic.title}. Inspect every sentence in the learner's new message for objective errors, including small spelling, grammar, tense, articles, prepositions, agreement, capitalization, punctuation, and contextually wrong words. Do not mark valid English as wrong merely because another style sounds nicer. Report EVERY distinct error in corrections; never stop at three. Each correction must quote the exact mistaken excerpt, show the minimal correct replacement, and explain the rule concisely in ${language.name}. If several errors overlap, group them into one clear correction without omitting any issue. Do not silently fix an error or claim an incorrect answer is correct. Recent conversation JSON: ${JSON.stringify(history)}. Previous answer needs a rewrite: ${pendingRewrite}. ${pendingRewrite ? `Previous learner answer: ${JSON.stringify(previousLearnerMessage?.text || '')}. Outstanding corrections: ${JSON.stringify(lastTutorMessage?.corrections || [])}. The next message must rewrite that previous answer with the same meaning and fix every outstanding issue. Set revisionAccepted true only if it is a complete, relevant rewrite AND every earlier and new objective error has been fixed. Acknowledgements, unrelated answers, copied fragments, or partially fixed sentences are not accepted.` : 'Set revisionAccepted true; this is a new answer.'} Learner's new message: ${JSON.stringify(text)}. Return JSON with reply (a short statement in ${language.name}; when errors remain, explicitly ask for a full rewrite in English, no question), corrections (all remaining/new errors), revisionAccepted, and nextQuestion (exactly one relevant English question ONLY if the answer is error-free and any required rewrite is accepted; otherwise empty string). Keep each explanation brief and do not use markdown.`,
     schema: tutorSchema,
     maxOutputTokens: 3000,
     temperature: 0.1,
@@ -118,9 +120,7 @@ export async function sendWritingMessage(request, response) {
   const needsRewrite = corrections.length > 0 || (pendingRewrite && (!result.revisionAccepted || !isFullRevision));
   const nextQuestion = result.nextQuestion.split('?')[0].replace(/[.!]+$/u, '').trim().slice(0, 250) || 'Can you tell me more about that';
   const tutorText = needsRewrite
-    ? corrections.length
-      ? 'Not yet. Review every correction below and rewrite your full answer in English. We will continue after it is correct.'
-      : 'Please rewrite your previous full answer in English with the same meaning. We will continue after your revision is correct.'
+    ? reply.replace(/\?/gu, '.').slice(0, 400)
     : `${reply.replace(/\?/gu, '.').slice(0, 400)} ${nextQuestion}?`.trim();
   const updated = await WritingSession.findOneAndUpdate(
     { _id: session._id, user: request.user._id, revision: session.revision },

@@ -83,6 +83,10 @@ an toàn nếu dữ liệu nguồn có trường `id`.
 
 Phần đọc toàn bài có thể nối một câu bị tách bởi hai hoặc nhiều timestamp thành một lượt TTS. Backend bỏ mốc thời gian khi kiểm tra đoạn đọc và vị trí nghe, đồng thời vẫn xác nhận câu đó nằm trong bài thuộc người dùng hiện tại.
 
+Frontend gửi `X-Native-Language` (mặc định `vi`) để chọn ngôn ngữ giải nghĩa, dịch bài và phản hồi gia sư. Backend chỉ nhận các mã ngôn ngữ đã hỗ trợ; bản dịch toàn bài lưu riêng theo ngôn ngữ. Chức năng TTS dùng hai model lần lượt, nhưng lỗi 429 theo hạn mức project, 503 từ model, timeout hoặc response WAV quá lớn vẫn có thể khiến frontend chuyển sang giọng trình duyệt.
+
+TTS đọc bài nhận diện tiếng Việt hoặc tiếng Anh từ nội dung bài và gửi hướng dẫn phát âm tương ứng cho model. Cache âm thanh bài tiếng Việt dùng khóa mới để không phát lại bản âm cũ từng được tạo với hướng dẫn tiếng Anh Mỹ. Giọng dự phòng của trình duyệt dùng `vi-VN` hoặc `en-US` theo ngôn ngữ bài.
+
 Các endpoint Gemini ghi `Gemini token usage` trong log backend theo loại thao tác, model và số token đầu vào, đầu ra, suy luận, tổng cộng khi API trả `usageMetadata`. Log không chứa nội dung bài, prompt hoặc API key. Các thao tác AI hiện giới hạn 60 request/phút cho mỗi tài khoản; hạn mức Gemini thực tế được áp dụng cho toàn bộ project Google.
 - `GET|POST /api/vocabulary`
 - `GET /api/vocabulary/search?name=...`
