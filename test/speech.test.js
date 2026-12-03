@@ -26,6 +26,90 @@ test('requests a single female voice and returns reusable WAV audio', async (con
   assert.deepEqual(response.payload.data, { audio, mimeType: 'audio/wav' });
 });
 
+test('retries the primary speech model twice before using a fallback', async (context) => {
+  const previous = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  context.after(() => {
+    if (previous === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previous;
+  });
+  const models = [];
+  const audio = Buffer.from('RIFFsample').toString('base64');
+  context.mock.method(globalThis, 'fetch', async (_url, options) => {
+    models.push(JSON.parse(options.body).model);
+    return models.length <= 3
+      ? Response.json({ error: { status: 'UNAVAILABLE' } }, { status: 503 })
+      : Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio }] }] });
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  await generateSpeech({ body: { text: 'Hello world.' } }, response);
+  assert.deepEqual(models, [
+    'gemini-3.8-flash-tts',
+    'gemini-3.8-flash-tts',
+    'gemini-3.8-flash-tts',
+    'gemini-3.8-flash-lite-tts',
+  ]);
+  assert.equal(response.payload.data.audio, audio);
+});
+
+test('quota errors skip primary retries and try the TTS fallback', async (context) => {
+  const previous = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  context.after(() => {
+    if (previous === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previous;
+  });
+  const models = [];
+  const audio = Buffer.from('RIFFsample').toString('base64');
+  context.mock.method(globalThis, 'fetch', async (_url, options) => {
+    models.push(JSON.parse(options.body).model);
+    return models.length === 1
+      ? Response.json({ error: { status: 'RESOURCE_EXHAUSTED' } }, { status: 429 })
+      : Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio }] }] });
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  await generateSpeech({ body: { text: 'Hello world.' } }, response);
+  assert.deepEqual(models, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
+  assert.equal(response.payload.data.audio, audio);
+});
+
+test('invalid audio is retried and both models failing returns one API error', async (context) => {
+  const previous = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  context.after(() => {
+    if (previous === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previous;
+  });
+  const models = [];
+  context.mock.method(globalThis, 'fetch', async (_url, options) => {
+    models.push(JSON.parse(options.body).model);
+    return Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: 'invalid' }] }] });
+  });
+  await assert.rejects(generateSpeech({ body: { text: 'Hello world.' } }, {}), { statusCode: 502 });
+  assert.deepEqual(models, [
+    'gemini-3.8-flash-tts',
+    'gemini-3.8-flash-tts',
+    'gemini-3.8-flash-tts',
+    'gemini-3.8-flash-lite-tts',
+  ]);
+});
+
+test('does not retry or switch models after a nontransient speech error', async (context) => {
+  const previous = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  context.after(() => {
+    if (previous === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previous;
+  });
+  const models = [];
+  context.mock.method(globalThis, 'fetch', async (_url, options) => {
+    models.push(JSON.parse(options.body).model);
+    return Response.json({ error: { status: 'INVALID_ARGUMENT' } }, { status: 400 });
+  });
+  await assert.rejects(generateSpeech({ body: { text: 'Hello world.' } }, {}), { statusCode: 502 });
+  assert.deepEqual(models, ['gemini-3.8-flash-tts']);
+});
+
 test('full article narration requires permission and owned article text', async (context) => {
   let denied;
   requireFeature('articleReadAloud')({ user: { role: 'user', permissions: {} } }, {}, (error) => { denied = error; });
