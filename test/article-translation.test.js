@@ -4,6 +4,7 @@ import test from 'node:test';
 import { getSavedArticleTranslation, translateArticleChunk } from '../src/controllers/article-ai-controller.js';
 import { deleteArticle } from '../src/controllers/article-controller.js';
 import { Article } from '../src/models/Article.js';
+import { ArticleNarrationChunk } from '../src/models/ArticleNarrationChunk.js';
 import { ArticleTranslationChunk } from '../src/models/ArticleTranslationChunk.js';
 import { getPlainArticleText, getTranslationChunks } from '../src/utils/article-translation.js';
 
@@ -200,9 +201,14 @@ test('deleting an article also removes its saved translation chunks', async (con
   context.mock.method(ArticleTranslationChunk, 'deleteMany', async (filter) => {
     deletedFilter = filter;
   });
+  let deletedAudioFilter;
+  context.mock.method(ArticleNarrationChunk, 'deleteMany', async (filter) => {
+    deletedAudioFilter = filter;
+  });
   const response = { json(payload) { this.payload = payload; } };
 
   await deleteArticle({ params: { id: 'article-id' }, user: { _id: 'user-id' } }, response);
   assert.deepEqual(deletedFilter, { article: 'article-id', user: 'user-id' });
+  assert.deepEqual(deletedAudioFilter, { article: 'article-id', user: 'user-id' });
   assert.deepEqual(response.payload, { data: { id: 'article-id' } });
 });

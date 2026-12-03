@@ -16,6 +16,10 @@ import {
 } from "../controllers/article-ai-controller.js";
 import { getYouTubeTranscript } from "../controllers/youtube-transcript-controller.js";
 import { generateArticleSpeech } from "../controllers/speech-controller.js";
+import {
+  clearArticleNarrationProgress,
+  saveArticleNarrationProgress,
+} from "../controllers/article-narration-progress-controller.js";
 import { validateBody } from "../middleware/validate-body.js";
 import { requireFeature } from "../middleware/require-feature.js";
 import {
@@ -23,7 +27,8 @@ import {
   articleTranslationSchema,
   createArticleSchema,
   youtubeTranscriptSchema,
-  speechSchema,
+  articleSpeechSchema,
+  articleNarrationProgressSchema,
 } from "../schemas/request-schemas.js";
 import { asyncHandler } from "../utils/async-handler.js";
 
@@ -70,8 +75,19 @@ router.post(
   "/:id/read-aloud",
   requireFeature("articleReadAloud"),
   translationLimit,
-  validateBody(speechSchema),
+  validateBody(articleSpeechSchema),
   asyncHandler(generateArticleSpeech),
+);
+router.patch(
+  "/:id/narration-progress",
+  requireFeature("articleReadAloud"),
+  validateBody(articleNarrationProgressSchema),
+  asyncHandler(saveArticleNarrationProgress),
+);
+router.delete(
+  "/:id/narration-progress",
+  requireFeature("articleReadAloud"),
+  asyncHandler(clearArticleNarrationProgress),
 );
 
 router

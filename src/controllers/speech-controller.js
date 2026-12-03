@@ -1,6 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { createHash } from 'node:crypto';
 
 import { Article } from '../models/Article.js';
+import { ArticleNarrationChunk } from '../models/ArticleNarrationChunk.js';
 import { ApiError } from '../utils/api-error.js';
 
 const SPEECH_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
@@ -8,6 +10,28 @@ const SPEECH_DEADLINE_MS = 45_000;
 const FALLBACK_RESERVE_MS = 10_000;
 const MIN_ATTEMPT_MS = 5_000;
 const RETRY_DELAYS_MS = [350, 700];
+const MAX_CACHED_AUDIO_BYTES = 400 * 1024 * 1024;
+const MAX_CACHED_CHUNK_BYTES = 12 * 1024 * 1024;
+
+function hashText(text) {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+async function pruneArticleNarrationCache() {
+  const chunks = await ArticleNarrationChunk.find()
+    .sort({ createdAt: -1 })
+    .select('_id byteLength')
+    .lean();
+  let total = 0;
+  const expiredIds = [];
+  for (const chunk of chunks) {
+    total += chunk.byteLength;
+    if (total > MAX_CACHED_AUDIO_BYTES) expiredIds.push(chunk._id);
+  }
+  if (expiredIds.length) {
+    await ArticleNarrationChunk.deleteMany({ _id: { $in: expiredIds } });
+  }
+}
 
 function getSpeechModels() {
   const primary = process.env.GEMINI_TTS_MODEL?.trim() || 'gemini-3.8-flash-tts';
@@ -62,7 +86,7 @@ async function requestSpeech({ key, model, text, signal, timeoutMs, attempt }) {
   }
 }
 
-export async function generateSpeech(request, response) {
+async function generateSpeechAudio(request) {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) throw new ApiError(503, 'AI speech is not configured.');
   const [primary, fallback] = getSpeechModels();
@@ -77,8 +101,7 @@ export async function generateSpeech(request, response) {
     if (timeoutMs < MIN_ATTEMPT_MS) break;
     const result = await requestSpeech({ key, model: primary, text: request.body.text, signal: request.signal, timeoutMs, attempt });
     if (result.audio) {
-      response.json({ data: { audio: result.audio, mimeType: 'audio/wav' } });
-      return;
+      return result.audio;
     }
     lastStatus = result.status;
     if (!result.retryable) {
@@ -98,13 +121,17 @@ export async function generateSpeech(request, response) {
       const result = await requestSpeech({ key, model: fallback, text: request.body.text, signal: request.signal, timeoutMs, attempt: 1 });
       if (result.audio) {
         console.info('AI speech fallback succeeded', { model: fallback });
-        response.json({ data: { audio: result.audio, mimeType: 'audio/wav' } });
-        return;
+        return result.audio;
       }
       lastStatus = result.status || lastStatus;
     }
   }
   throw new ApiError(lastStatus === 429 ? 429 : 502, 'AI speech is temporarily unavailable.');
+}
+
+export async function generateSpeech(request, response) {
+  const audio = await generateSpeechAudio(request);
+  response.json({ data: { audio, mimeType: 'audio/wav' } });
 }
 
 export async function generateArticleSpeech(request, response) {
@@ -115,5 +142,41 @@ export async function generateArticleSpeech(request, response) {
   if (!source.includes(selection)) {
     throw new ApiError(400, 'The spoken text must belong to this article.');
   }
-  return generateSpeech(request, response);
+  const cacheFilter = {
+    article: article._id,
+    user: request.user._id,
+    sourceHash: hashText(article.content),
+    textHash: hashText(selection),
+  };
+  try {
+    const cached = await ArticleNarrationChunk.findOne(cacheFilter);
+    if (cached?.audio?.length) {
+      const cachedAudio = Buffer.from(cached.audio);
+      if (cachedAudio.subarray(0, 4).equals(Buffer.from('RIFF'))) {
+        response.json({ data: { audio: cachedAudio.toString('base64'), mimeType: 'audio/wav' } });
+        return;
+      }
+      await ArticleNarrationChunk.deleteOne({ _id: cached._id });
+    }
+  } catch (error) {
+    console.warn('Saved article audio could not be loaded', { articleId: request.params.id, errorName: error?.name });
+  }
+  if (request.body.cachedOnly) {
+    response.status(204).end();
+    return;
+  }
+
+  const audio = await generateSpeechAudio(request);
+  const audioBuffer = Buffer.from(audio, 'base64');
+  if (audioBuffer.length <= MAX_CACHED_CHUNK_BYTES) {
+    try {
+      await ArticleNarrationChunk.create({ ...cacheFilter, audio: audioBuffer, byteLength: audioBuffer.length });
+      await pruneArticleNarrationCache();
+    } catch (error) {
+      if (error?.code !== 11000) {
+        console.warn('Article audio could not be saved', { articleId: request.params.id, errorName: error?.name });
+      }
+    }
+  }
+  response.json({ data: { audio, mimeType: 'audio/wav' } });
 }

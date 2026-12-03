@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import test from 'node:test';
+
+import {
+  clearArticleNarrationProgress,
+  saveArticleNarrationProgress,
+} from '../src/controllers/article-narration-progress-controller.js';
+import { Article } from '../src/models/Article.js';
+import { serializeArticle } from '../src/utils/serializers.js';
+
+test('saves an owned article listening position and exposes it in article detail', async (context) => {
+  const article = {
+    _id: 'article-id',
+    title: 'Example',
+    content: '0:00\tHello there.\n0:04\tHow are you?',
+    user: 'learner-id',
+    async save() { this.saved = true; },
+  };
+  context.mock.method(Article, 'findOne', async (filter) => {
+    assert.deepEqual(filter, { _id: 'article-id', user: 'learner-id' });
+    return article;
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  await saveArticleNarrationProgress({
+    params: { id: 'article-id' },
+    user: { _id: 'learner-id' },
+    body: { queueIndex: 1, text: 'How are you?', offsetSeconds: 2.4 },
+  }, response);
+  assert.equal(article.saved, true);
+  assert.equal(article.narrationProgress.sourceHash, createHash('sha256').update(article.content).digest('hex'));
+  assert.deepEqual(response.payload.data, { queueIndex: 1, text: 'How are you?', offsetSeconds: 2.4 });
+  assert.deepEqual(serializeArticle(article).narrationProgress, response.payload.data);
+  article.content = 'Updated article';
+  assert.equal(serializeArticle(article).narrationProgress, null);
+});
+
+test('rejects a listening position outside the owned article', async (context) => {
+  context.mock.method(Article, 'findOne', async () => ({ content: 'Hello there.', save: () => assert.fail('Must not save invalid text') }));
+  await assert.rejects(saveArticleNarrationProgress({
+    params: { id: 'article-id' },
+    user: { _id: 'learner-id' },
+    body: { queueIndex: 0, text: 'Another article', offsetSeconds: 0 },
+  }, {}), { statusCode: 400 });
+});
+
+test('clears an owned article listening position after completion', async (context) => {
+  context.mock.method(Article, 'findOneAndUpdate', async (filter, update) => {
+    assert.deepEqual(filter, { _id: 'article-id', user: 'learner-id' });
+    assert.deepEqual(update, { $unset: { narrationProgress: 1 } });
+    return { _id: 'article-id' };
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  await clearArticleNarrationProgress({ params: { id: 'article-id' }, user: { _id: 'learner-id' } }, response);
+  assert.deepEqual(response.payload.data, { narrationProgress: null });
+});

@@ -4,6 +4,7 @@ import test from 'node:test';
 import { generateSpeech } from '../src/controllers/speech-controller.js';
 import { generateArticleSpeech } from '../src/controllers/speech-controller.js';
 import { Article } from '../src/models/Article.js';
+import { ArticleNarrationChunk } from '../src/models/ArticleNarrationChunk.js';
 import { requireFeature } from '../src/middleware/require-feature.js';
 
 test('requests a single female voice and returns reusable WAV audio', async (context) => {
@@ -120,8 +121,14 @@ test('full article narration requires permission and owned article text', async 
 
   context.mock.method(Article, 'findOne', async (filter) => {
     assert.deepEqual(filter, { _id: 'article-id', user: 'learner-id' });
-    return { content: '0:00\tHello there.\n0:04\tHow are you?' };
+    return { _id: 'article-id', content: '0:00\tHello there.\n0:04\tHow are you?' };
   });
+  context.mock.method(ArticleNarrationChunk, 'findOne', async () => null);
+  let savedChunk;
+  context.mock.method(ArticleNarrationChunk, 'create', async (chunk) => { savedChunk = chunk; });
+  context.mock.method(ArticleNarrationChunk, 'find', () => ({
+    sort: () => ({ select: () => ({ lean: async () => [] }) }),
+  }));
   await assert.rejects(generateArticleSpeech({
     params: { id: 'article-id' }, user: { _id: 'learner-id' }, body: { text: 'Another article' },
   }, {}), { statusCode: 400 });
@@ -141,4 +148,67 @@ test('full article narration requires permission and owned article text', async 
     params: { id: 'article-id' }, user: { _id: 'learner-id' }, body: { text: 'Hello there.' },
   }, response);
   assert.equal(response.payload.data.mimeType, 'audio/wav');
+  assert.equal(savedChunk.article, 'article-id');
+  assert.equal(savedChunk.user, 'learner-id');
+  assert.equal(savedChunk.byteLength, Buffer.from(audio, 'base64').length);
+});
+
+test('saved article audio plays again without calling Gemini', async (context) => {
+  const audio = Buffer.from('RIFFsample');
+  context.mock.method(Article, 'findOne', async () => ({ _id: 'article-id', content: '0:00\tHello there.' }));
+  let cacheFilter;
+  context.mock.method(ArticleNarrationChunk, 'findOne', async (filter) => {
+    cacheFilter = filter;
+    return { audio };
+  });
+  context.mock.method(globalThis, 'fetch', () => assert.fail('Saved audio must not call Gemini'));
+  const response = { json(payload) { this.payload = payload; } };
+  await generateArticleSpeech({
+    params: { id: 'article-id' }, user: { _id: 'learner-id' }, body: { text: 'Hello there.' },
+  }, response);
+  assert.equal(cacheFilter.article, 'article-id');
+  assert.equal(cacheFilter.user, 'learner-id');
+  assert.equal(response.payload.data.audio, audio.toString('base64'));
+});
+
+test('cache-only article audio lookup does not call Gemini on a miss', async (context) => {
+  context.mock.method(Article, 'findOne', async () => ({ _id: 'article-id', content: '0:00\tHello there.' }));
+  context.mock.method(ArticleNarrationChunk, 'findOne', async () => null);
+  context.mock.method(globalThis, 'fetch', () => assert.fail('A cache-only lookup must not call Gemini'));
+  const response = { status(code) { this.statusCode = code; return this; }, end() { this.ended = true; } };
+  await generateArticleSpeech({
+    params: { id: 'article-id' }, user: { _id: 'learner-id' }, body: { text: 'Hello there.', cachedOnly: true },
+  }, response);
+  assert.equal(response.statusCode, 204);
+  assert.equal(response.ended, true);
+});
+
+test('audio cache removes the oldest chunks when its storage budget is exceeded', async (context) => {
+  const previous = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  context.after(() => {
+    if (previous === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previous;
+  });
+  const audio = Buffer.from('RIFFsample').toString('base64');
+  context.mock.method(Article, 'findOne', async () => ({ _id: 'article-id', content: 'Hello there.' }));
+  context.mock.method(ArticleNarrationChunk, 'findOne', async () => null);
+  context.mock.method(ArticleNarrationChunk, 'create', async () => {});
+  context.mock.method(ArticleNarrationChunk, 'find', () => ({
+    sort: () => ({ select: () => ({ lean: async () => [
+      { _id: 'newer', byteLength: 350 * 1024 * 1024 },
+      { _id: 'older', byteLength: 60 * 1024 * 1024 },
+    ] }) }),
+  }));
+  let deleted;
+  context.mock.method(ArticleNarrationChunk, 'deleteMany', async (filter) => { deleted = filter; });
+  context.mock.method(globalThis, 'fetch', async () => Response.json({
+    steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio }] }],
+  }));
+  const response = { json(payload) { this.payload = payload; } };
+  await generateArticleSpeech({
+    params: { id: 'article-id' }, user: { _id: 'learner-id' }, body: { text: 'Hello there.' },
+  }, response);
+  assert.deepEqual(deleted, { _id: { $in: ['older'] } });
+  assert.equal(response.payload.data.audio, audio);
 });

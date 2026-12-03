@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 function asObject(document) {
   return typeof document?.toObject === 'function'
     ? document.toObject()
@@ -61,10 +63,17 @@ function serializeArticleMetadata(value) {
 export function serializeArticle(article) {
   const value = asObject(article);
   const populatedUser = value.user?._id ? value.user : null;
+  const progress = value.narrationProgress;
+  const sourceHash = typeof value.content === 'string'
+    ? createHash('sha256').update(value.content).digest('hex')
+    : null;
 
   return {
     ...serializeArticleMetadata(value),
     content: value.content,
+    narrationProgress: progress?.sourceHash === sourceHash
+      ? { queueIndex: progress.queueIndex, text: progress.text, offsetSeconds: progress.offsetSeconds }
+      : null,
     ...(populatedUser ? { users: serializeUser(populatedUser) } : {}),
   };
 }

@@ -61,6 +61,16 @@ export const speechSchema = z.object({
   text: z.string().trim().min(1).max(1200),
 });
 
+export const articleSpeechSchema = speechSchema.extend({
+  cachedOnly: z.boolean().optional(),
+});
+
+export const articleNarrationProgressSchema = z.object({
+  queueIndex: z.number().int().min(0),
+  text: z.string().trim().min(1).max(1200),
+  offsetSeconds: z.number().finite().min(0),
+});
+
 export const vocabularySuggestionSchema = z.object({
   name: z.string().trim().min(1).max(200),
 });

@@ -1,5 +1,12 @@
 import mongoose from 'mongoose';
 
+const narrationProgressSchema = new mongoose.Schema({
+  queueIndex: { type: Number, required: true, min: 0 },
+  text: { type: String, required: true, maxlength: 1200 },
+  offsetSeconds: { type: Number, required: true, min: 0 },
+  sourceHash: { type: String, required: true },
+}, { _id: false });
+
 const articleSchema = new mongoose.Schema(
   {
     title: {
@@ -23,6 +30,7 @@ const articleSchema = new mongoose.Schema(
       default: '',
       maxlength: 50,
     },
+    narrationProgress: { type: narrationProgressSchema, default: null },
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
