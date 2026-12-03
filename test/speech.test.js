@@ -171,6 +171,22 @@ test('saved article audio plays again without calling Gemini', async (context) =
   assert.equal(response.payload.data.audio, audio.toString('base64'));
 });
 
+test('cached narration can span a sentence split by timeline timestamps', async (context) => {
+  const audio = Buffer.from('RIFFsample');
+  context.mock.method(Article, 'findOne', async () => ({
+    _id: 'article-id',
+    content: '0:00\tI would say\n0:04\tthis is continuous. Next sentence.',
+  }));
+  context.mock.method(ArticleNarrationChunk, 'findOne', async () => ({ audio }));
+  context.mock.method(globalThis, 'fetch', () => assert.fail('Saved audio must not call Gemini'));
+  const response = { json(payload) { this.payload = payload; } };
+  await generateArticleSpeech({
+    params: { id: 'article-id' }, user: { _id: 'learner-id' },
+    body: { text: 'I would say this is continuous.', cachedOnly: true },
+  }, response);
+  assert.equal(response.payload.data.audio, audio.toString('base64'));
+});
+
 test('cache-only article audio lookup does not call Gemini on a miss', async (context) => {
   context.mock.method(Article, 'findOne', async () => ({ _id: 'article-id', content: '0:00\tHello there.' }));
   context.mock.method(ArticleNarrationChunk, 'findOne', async () => null);

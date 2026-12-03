@@ -81,6 +81,8 @@ an toàn nếu dữ liệu nguồn có trường `id`.
 - `POST /api/articles/:id/read-aloud` nhận `{ "text": "..." }` (tối đa 1.200 ký tự), chỉ dành cho admin hoặc người học có quyền `articleReadAloud`. Backend xác nhận bài thuộc người dùng và đoạn văn nằm trong bài, rồi trả lại WAV đã lưu theo từng phần nếu có. Chỉ phần chưa có bản lưu mới gọi Gemini TTS. Gửi thêm `"cachedOnly": true` để chỉ tìm bản lưu; API trả `204` nếu chưa có. Bản lưu gắn với nội dung bài, bị xóa khi xóa bài; bộ nhớ âm thanh giới hạn 400 MB và bỏ phần cũ nhất khi đầy. Phần WAV lớn hơn 12 MB vẫn phát nhưng không được lưu. Frontend chia bài theo timeline và chuyển sang giọng thiết bị nếu AI tạm lỗi.
 - `GET /api/articles/:id` trả thêm `narrationProgress` khi có vị trí nghe đã lưu và nội dung bài chưa đổi. `PATCH /api/articles/:id/narration-progress` lưu `{ "queueIndex": 2, "text": "...", "offsetSeconds": 4.5 }` cho chủ sở hữu có quyền `articleReadAloud`; backend xác nhận đoạn đọc thuộc bài và gắn vị trí với nội dung hiện tại. `DELETE /api/articles/:id/narration-progress` xóa vị trí sau khi đọc hết hoặc chọn đọc lại từ đầu.
 
+Phần đọc toàn bài có thể nối một câu bị tách bởi hai hoặc nhiều timestamp thành một lượt TTS. Backend bỏ mốc thời gian khi kiểm tra đoạn đọc và vị trí nghe, đồng thời vẫn xác nhận câu đó nằm trong bài thuộc người dùng hiện tại.
+
 Các endpoint Gemini ghi `Gemini token usage` trong log backend theo loại thao tác, model và số token đầu vào, đầu ra, suy luận, tổng cộng khi API trả `usageMetadata`. Log không chứa nội dung bài, prompt hoặc API key. Các thao tác AI hiện giới hạn 60 request/phút cho mỗi tài khoản; hạn mức Gemini thực tế được áp dụng cho toàn bộ project Google.
 - `GET|POST /api/vocabulary`
 - `GET /api/vocabulary/search?name=...`

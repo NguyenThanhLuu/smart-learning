@@ -44,6 +44,20 @@ test('rejects a listening position outside the owned article', async (context) =
   }, {}), { statusCode: 400 });
 });
 
+test('saves a position inside a sentence continued after a timestamp', async (context) => {
+  const article = {
+    content: '0:00\tI would say\n0:04\tthis is continuous.',
+    async save() {},
+  };
+  context.mock.method(Article, 'findOne', async () => article);
+  const response = { json(payload) { this.payload = payload; } };
+  await saveArticleNarrationProgress({
+    params: { id: 'article-id' }, user: { _id: 'learner-id' },
+    body: { queueIndex: 0, text: 'I would say this is continuous.', offsetSeconds: 1.2 },
+  }, response);
+  assert.equal(article.narrationProgress.text, 'I would say this is continuous.');
+});
+
 test('clears an owned article listening position after completion', async (context) => {
   context.mock.method(Article, 'findOneAndUpdate', async (filter, update) => {
     assert.deepEqual(filter, { _id: 'article-id', user: 'learner-id' });

@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
 
 import { Article } from '../models/Article.js';
+import { articleContainsNarrationText } from '../utils/article-narration-source.js';
 import { ApiError } from '../utils/api-error.js';
 
 export async function saveArticleNarrationProgress(request, response) {
   const article = await Article.findOne({ _id: request.params.id, user: request.user._id });
   if (!article) throw new ApiError(404, 'Article could not be loaded.');
   const text = request.body.text.replace(/\s+/gu, ' ');
-  if (!article.content.replace(/\s+/gu, ' ').includes(text)) {
+  if (!articleContainsNarrationText(article.content, text)) {
     throw new ApiError(400, 'The reading position must belong to this article.');
   }
   article.narrationProgress = {

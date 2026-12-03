@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 
 import { Article } from '../models/Article.js';
 import { ArticleNarrationChunk } from '../models/ArticleNarrationChunk.js';
+import { articleContainsNarrationText } from '../utils/article-narration-source.js';
 import { ApiError } from '../utils/api-error.js';
 
 const SPEECH_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
@@ -137,9 +138,8 @@ export async function generateSpeech(request, response) {
 export async function generateArticleSpeech(request, response) {
   const article = await Article.findOne({ _id: request.params.id, user: request.user._id });
   if (!article) throw new ApiError(404, 'Article could not be loaded.');
-  const source = article.content.replace(/\s+/gu, ' ');
   const selection = request.body.text.replace(/\s+/gu, ' ');
-  if (!source.includes(selection)) {
+  if (!articleContainsNarrationText(article.content, selection)) {
     throw new ApiError(400, 'The spoken text must belong to this article.');
   }
   const cacheFilter = {
