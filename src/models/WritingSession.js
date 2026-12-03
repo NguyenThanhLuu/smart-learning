@@ -12,6 +12,7 @@ const messageSchema = new mongoose.Schema({
   corrections: { type: [correctionSchema], default: [] },
   needsRewrite: { type: Boolean, default: false },
   correctedAnswer: { type: String, default: '', maxlength: 2000 },
+  rewriteSourceText: { type: String, default: '', maxlength: 1000 },
 }, { _id: true, timestamps: true });
 
 const writingSessionSchema = new mongoose.Schema({

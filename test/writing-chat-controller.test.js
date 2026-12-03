@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { sendWritingMessage } from '../src/controllers/writing-chat-controller.js';
+import { explainWritingSelection, sendWritingMessage } from '../src/controllers/writing-chat-controller.js';
 import { requireRole } from '../src/middleware/require-role.js';
 import { WritingSession } from '../src/models/WritingSession.js';
 
@@ -35,6 +35,7 @@ test('writing tutor gives a correction and saves both turns for the owner', asyn
       ok: true,
       json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({
         reply: 'Good idea! Please rewrite your sentence using the past tense.',
+        isClarification: false,
         revisionAccepted: true,
         nextQuestion: 'What else did you do in Japan?',
         correctedAnswer: 'I went to Japan yesterday.',
@@ -89,10 +90,10 @@ test('writing tutor holds the conversation until the full answer is corrected', 
     const prompt = JSON.parse(options.body).contents[0].parts[0].text;
     assert.match(prompt, /Previous answer needs a rewrite: true/);
     const result = [
-      { reply: 'Let us move on.', revisionAccepted: true, nextQuestion: 'Where next?', corrections: [], correctedAnswer: '' },
-      { reply: 'Let us move on.', revisionAccepted: false, nextQuestion: 'Where next?', correctedAnswer: 'I went to Japan yesterday.',
+      { reply: 'Let us move on.', isClarification: false, revisionAccepted: true, nextQuestion: 'Where next?', corrections: [], correctedAnswer: '' },
+      { reply: 'Let us move on.', isClarification: false, revisionAccepted: false, nextQuestion: 'Where next?', correctedAnswer: 'I went to Japan yesterday.',
         corrections: [{ original: 'go', suggestion: 'went', explanation: 'Vẫn cần thì quá khứ.' }] },
-      { reply: 'Good revision.', revisionAccepted: true, nextQuestion: 'What did you enjoy most in Japan?', corrections: [], correctedAnswer: '' },
+      { reply: 'Good revision.', isClarification: false, revisionAccepted: true, nextQuestion: 'What did you enjoy most in Japan?', corrections: [], correctedAnswer: '' },
     ][calls++];
     return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(result) }] } }] });
   });
@@ -113,7 +114,126 @@ test('writing tutor holds the conversation until the full answer is corrected', 
   assert.match(response.payload.data.messages.at(-1).text, /What did you enjoy most in Japan\?/u);
 });
 
+test('writing tutor answers clarification questions and keeps the original revision pending', async (context) => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  context.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  });
+  const session = {
+    _id: { toString: () => 'session-id' }, topic: 'travel', revision: 1,
+    messages: [
+      { role: 'assistant', text: 'Where did you travel?' },
+      { role: 'user', text: 'I go to Japan yesterday' },
+      { role: 'assistant', text: 'Please rewrite your answer.', needsRewrite: true,
+        correctedAnswer: 'I went to Japan yesterday.', rewriteSourceText: 'I go to Japan yesterday',
+        corrections: [{ original: 'go', suggestion: 'went', explanation: 'Use the past tense.' }] },
+    ],
+  };
+  context.mock.method(WritingSession, 'findOne', async () => session);
+  context.mock.method(WritingSession, 'findOneAndUpdate', async (_filter, update) => {
+    session.messages.push(...update.$push.messages.$each);
+    session.revision += 1;
+    return session;
+  });
+  let calls = 0;
+  context.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const prompt = JSON.parse(options.body).contents[0].parts[0].text;
+    assert.match(prompt, /Answer awaiting revision: "I go to Japan yesterday"/);
+    assert.match(prompt, /Outstanding corrections: \[\{"original":"go"/);
+    const result = [
+      { isClarification: true, reply: 'Use went because yesterday refers to the past. Please rewrite your full answer.', revisionAccepted: false, nextQuestion: '', corrections: [], correctedAnswer: '' },
+      { isClarification: true, reply: 'Went is the past form of go. Please rewrite your full answer.', revisionAccepted: false, nextQuestion: '', corrections: [], correctedAnswer: '' },
+      { isClarification: false, reply: 'Correct.', revisionAccepted: true, nextQuestion: 'What did you enjoy there?', corrections: [], correctedAnswer: '' },
+    ][calls++];
+    return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(result) }] } }] });
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  const request = { params: { id: 'session-id' }, user: { _id: 'admin-id' }, body: { text: 'Tại sao dùng went?' } };
+  await sendWritingMessage(request, response);
+  assert.equal(response.payload.data.messages.at(-1).needsRewrite, true);
+  assert.equal(response.payload.data.messages.at(-1).rewriteSourceText, 'I go to Japan yesterday');
+  assert.equal(response.payload.data.messages.at(-1).correctedAnswer, 'I went to Japan yesterday.');
+  assert.doesNotMatch(response.payload.data.messages.at(-1).text, /What did you enjoy there/u);
+
+  request.body.text = 'Why use went?';
+  await sendWritingMessage(request, response);
+  assert.equal(response.payload.data.messages.at(-1).needsRewrite, true);
+
+  request.body.text = 'I went to Japan yesterday.';
+  await sendWritingMessage(request, response);
+  assert.equal(response.payload.data.messages.at(-1).needsRewrite, false);
+  assert.match(response.payload.data.messages.at(-1).text, /What did you enjoy there\?/u);
+});
+
+test('writing tutor reports a missing corrected answer clearly', async (context) => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  context.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  });
+  context.mock.method(WritingSession, 'findOne', async () => ({
+    _id: 'session-id', topic: 'travel', revision: 1,
+    messages: [{ role: 'assistant', text: 'Where did you travel?' }],
+  }));
+  context.mock.method(globalThis, 'fetch', async () => Response.json({
+    candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({
+      isClarification: false, reply: 'Please correct this.', revisionAccepted: true,
+      nextQuestion: '', correctedAnswer: '',
+      corrections: [{ original: 'go', suggestion: 'went', explanation: 'Use the past tense.' }],
+    }) }] } }],
+  }));
+  await assert.rejects(
+    sendWritingMessage({ params: { id: 'session-id' }, user: { _id: 'admin-id' }, body: { text: 'I go to Japan yesterday' } }, {}),
+    { statusCode: 502, message: 'The tutor found errors but did not provide a complete corrected answer. Please try again.' },
+  );
+});
+
 test('writing tutor cannot access another user session', async (context) => {
   context.mock.method(WritingSession, 'findOne', async () => null);
   await assert.rejects(sendWritingMessage({ params: { id: 'other-session' }, user: { _id: 'admin-id' }, body: { text: 'Hello' } }, {}), { statusCode: 404 });
+});
+
+test('writing chat translates a selected phrase using its own conversation context', async (context) => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  context.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  });
+  context.mock.method(WritingSession, 'findOne', async (filter) => {
+    assert.deepEqual(filter, { _id: 'session-id', user: 'user-id' });
+    return { messages: [
+      { _id: 'first', role: 'user', text: 'I visited the bank yesterday.' },
+      { _id: 'second', role: 'assistant', text: 'You meant the river bank. Rewrite your answer.',
+        correctedAnswer: 'I visited the river bank yesterday.', corrections: [] },
+    ] };
+  });
+  context.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const prompt = JSON.parse(options.body).contents[0].parts[0].text;
+    assert.match(prompt, /"bank"/);
+    assert.match(prompt, /river bank/);
+    assert.match(prompt, /only the selected text/);
+    return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({
+      pronunciation: '/bæŋk/', meaning: 'bờ sông',
+    }) }] } }] });
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  await explainWritingSelection({
+    params: { id: 'session-id' }, user: { _id: 'user-id' },
+    body: { messageId: 'second', text: 'bank' }, headers: { 'x-native-language': 'vi' },
+  }, response);
+  assert.deepEqual(response.payload.data, { text: 'bank', pronounce: 'bæŋk', meaning: 'bờ sông' });
+});
+
+test('writing chat rejects text outside the owned message before calling AI', async (context) => {
+  context.mock.method(WritingSession, 'findOne', async () => ({
+    messages: [{ _id: 'first', role: 'user', text: 'I visited the river.' }],
+  }));
+  context.mock.method(globalThis, 'fetch', async () => { throw new Error('AI should not be called'); });
+  const base = { params: { id: 'session-id' }, user: { _id: 'user-id' }, headers: {} };
+  await assert.rejects(explainWritingSelection({ ...base, body: { messageId: 'missing', text: 'river' } }, {}), { statusCode: 404 });
+  await assert.rejects(explainWritingSelection({ ...base, body: { messageId: 'first', text: 'mountain' } }, {}), { statusCode: 400 });
 });

@@ -83,6 +83,11 @@ export const writingMessageSchema = z.object({
   text: z.string().trim().min(1, 'Write a message first.').max(1000, 'Keep your message under 1000 characters.'),
 });
 
+export const writingSelectionSchema = z.object({
+  messageId: z.string().trim().min(1).max(50),
+  text: z.string().trim().min(1).max(200),
+});
+
 const vocabularyFieldsSchema = z.object({
   name: z
     .string()

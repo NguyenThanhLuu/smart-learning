@@ -1,7 +1,7 @@
 import { ApiError } from './api-error.js';
 import { requestGeminiContent } from './gemini-request.js';
 
-export async function generateGeminiJson({ prompt, schema, signal, operation, maxOutputTokens = 500, temperature = 0.35 }) {
+export async function generateGeminiJson({ prompt, schema, signal, operation, maxOutputTokens = 500, temperature = 0.35, invalidResponseMessage = 'AI returned an invalid answer. Please try again.' }) {
   const { response, model } = await requestGeminiContent({
     body: {
       contents: [{ parts: [{ text: prompt }] }],
@@ -36,7 +36,7 @@ export async function generateGeminiJson({ prompt, schema, signal, operation, ma
       outputTokens: usage.candidatesTokenCount || 0,
     });
   } catch {
-    throw new ApiError(502, 'AI returned an invalid answer. Please try again.');
+    throw new ApiError(502, invalidResponseMessage);
   }
   return payload;
 }
