@@ -29,7 +29,7 @@ export async function authenticate(request, _response, next) {
     ensureAccountIsActive(user);
 
     if (payload.version !== (user.tokenVersion || 0)) {
-      throw new ApiError(401, 'This session is no longer valid.');
+      throw new ApiError(401, 'This account was signed in on another device.', undefined, 'SESSION_REPLACED');
     }
 
     request.user = user;

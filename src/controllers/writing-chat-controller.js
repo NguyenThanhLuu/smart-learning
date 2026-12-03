@@ -10,6 +10,7 @@ const tutorSchema = {
     reply: { type: 'STRING' },
     revisionAccepted: { type: 'BOOLEAN' },
     nextQuestion: { type: 'STRING' },
+    correctedAnswer: { type: 'STRING' },
     corrections: {
       type: 'ARRAY',
       items: {
@@ -23,7 +24,7 @@ const tutorSchema = {
       },
     },
   },
-  required: ['reply', 'revisionAccepted', 'nextQuestion', 'corrections'],
+  required: ['reply', 'revisionAccepted', 'nextQuestion', 'corrections', 'correctedAnswer'],
 };
 
 function serializeMessage(message) {
@@ -33,6 +34,7 @@ function serializeMessage(message) {
     text: message.text,
     corrections: message.corrections || [],
     needsRewrite: Boolean(message.needsRewrite),
+    correctedAnswer: message.correctedAnswer || '',
     createdAt: message.createdAt,
   };
 }
@@ -96,7 +98,7 @@ export async function sendWritingMessage(request, response) {
   }));
   const result = await generateGeminiJson({
     operation: 'writing_tutor',
-    prompt: `You are a rigorous but respectful English writing tutor for a ${language.name} learner. Topic: ${topic.title}. Inspect every sentence in the learner's new message for objective errors, including small spelling, grammar, tense, articles, prepositions, agreement, capitalization, punctuation, and contextually wrong words. Do not mark valid English as wrong merely because another style sounds nicer. Report EVERY distinct error in corrections; never stop at three. Each correction must quote the exact mistaken excerpt, show the minimal correct replacement, and explain the rule concisely in ${language.name}. If several errors overlap, group them into one clear correction without omitting any issue. Do not silently fix an error or claim an incorrect answer is correct. Recent conversation JSON: ${JSON.stringify(history)}. Previous answer needs a rewrite: ${pendingRewrite}. ${pendingRewrite ? `Previous learner answer: ${JSON.stringify(previousLearnerMessage?.text || '')}. Outstanding corrections: ${JSON.stringify(lastTutorMessage?.corrections || [])}. The next message must rewrite that previous answer with the same meaning and fix every outstanding issue. Set revisionAccepted true only if it is a complete, relevant rewrite AND every earlier and new objective error has been fixed. Acknowledgements, unrelated answers, copied fragments, or partially fixed sentences are not accepted.` : 'Set revisionAccepted true; this is a new answer.'} Learner's new message: ${JSON.stringify(text)}. Return JSON with reply (a short statement in ${language.name}; when errors remain, explicitly ask for a full rewrite in English, no question), corrections (all remaining/new errors), revisionAccepted, and nextQuestion (exactly one relevant English question ONLY if the answer is error-free and any required rewrite is accepted; otherwise empty string). Keep each explanation brief and do not use markdown.`,
+    prompt: `You are a rigorous but respectful English writing tutor for a ${language.name} learner. Topic: ${topic.title}. Inspect every sentence in the learner's new message for objective errors, including small spelling, grammar, tense, articles, prepositions, agreement, capitalization, punctuation, and contextually wrong words. Do not mark valid English as wrong merely because another style sounds nicer. Report EVERY distinct error in corrections; never stop at three. Each correction must quote the exact mistaken excerpt, show the minimal correct replacement, and explain the rule concisely in ${language.name}. If several errors overlap, group them into one clear correction without omitting any issue. Do not silently fix an error or claim an incorrect answer is correct. When there are errors, correctedAnswer must be the learner's COMPLETE answer in natural English with every error fixed and the original meaning preserved, not just a corrected fragment; otherwise return an empty string. Recent conversation JSON: ${JSON.stringify(history)}. Previous answer needs a rewrite: ${pendingRewrite}. ${pendingRewrite ? `Previous learner answer: ${JSON.stringify(previousLearnerMessage?.text || '')}. Correct complete answer: ${JSON.stringify(lastTutorMessage?.correctedAnswer || '')}. Outstanding corrections: ${JSON.stringify(lastTutorMessage?.corrections || [])}. The next message must rewrite that previous answer with the same meaning and fix every outstanding issue. Set revisionAccepted true only if it is a complete, relevant rewrite AND every earlier and new objective error has been fixed. Acknowledgements, unrelated answers, copied fragments, or partially fixed sentences are not accepted.` : 'Set revisionAccepted true; this is a new answer.'} Learner's new message: ${JSON.stringify(text)}. Return JSON with reply (a short statement in ${language.name}; when errors remain, explicitly ask for a full rewrite in English, no question), corrections (all remaining/new errors), correctedAnswer, revisionAccepted, and nextQuestion (exactly one relevant English question ONLY if the answer is error-free and any required rewrite is accepted; otherwise empty string). Keep each explanation brief and do not use markdown.`,
     schema: tutorSchema,
     maxOutputTokens: 3000,
     temperature: 0.1,
@@ -108,7 +110,8 @@ export async function sendWritingMessage(request, response) {
     suggestion: typeof item.suggestion === 'string' ? item.suggestion.trim().slice(0, 400) : '',
     explanation: typeof item.explanation === 'string' ? item.explanation.trim().slice(0, 700) : '',
   })) : null;
-  if (!reply || reply.length > 2000 || !corrections || corrections.some((item) => !item.original || !item.suggestion || !item.explanation || !text.includes(item.original)) || typeof result.revisionAccepted !== 'boolean' || typeof result.nextQuestion !== 'string') {
+  const correctedAnswer = typeof result.correctedAnswer === 'string' ? result.correctedAnswer.trim() : '';
+  if (!reply || reply.length > 2000 || !corrections || corrections.some((item) => !item.original || !item.suggestion || !item.explanation || !text.includes(item.original)) || typeof result.revisionAccepted !== 'boolean' || typeof result.nextQuestion !== 'string' || correctedAnswer.length > 2000 || (corrections.length > 0 && !correctedAnswer)) {
     throw new ApiError(502, 'AI returned an incomplete writing response.');
   }
   const previousWordCount = previousLearnerMessage?.text.match(/\p{L}+(?:'\p{L}+)*/gu)?.length || 0;
@@ -127,7 +130,7 @@ export async function sendWritingMessage(request, response) {
     {
       $push: { messages: { $each: [
         { role: 'user', text },
-        { role: 'assistant', text: tutorText, corrections, needsRewrite },
+        { role: 'assistant', text: tutorText, corrections, needsRewrite, correctedAnswer: needsRewrite ? correctedAnswer || lastTutorMessage?.correctedAnswer || '' : '' },
       ], $slice: -80 } },
       $inc: { revision: 1 },
     },

@@ -37,6 +37,7 @@ test('writing tutor gives a correction and saves both turns for the owner', asyn
         reply: 'Good idea! Please rewrite your sentence using the past tense.',
         revisionAccepted: true,
         nextQuestion: 'What else did you do in Japan?',
+        correctedAnswer: 'I went to Japan yesterday.',
         corrections: [
           { original: 'i', suggestion: 'I', explanation: 'Viết hoa đại từ I.' },
           { original: 'go', suggestion: 'went', explanation: 'Dùng thì quá khứ vì sự việc đã xảy ra hôm qua.' },
@@ -50,12 +51,14 @@ test('writing tutor gives a correction and saves both turns for the owner', asyn
     assert.deepEqual(filter, { _id: session._id, user: 'admin-id', revision: 2 });
     assert.equal(update.$push.messages.$each[0].text, 'i go to japan yesterday');
     assert.equal(update.$push.messages.$each[1].corrections[1].suggestion, 'went');
+    assert.equal(update.$push.messages.$each[1].correctedAnswer, 'I went to Japan yesterday.');
     return { ...session, messages: [...session.messages, ...update.$push.messages.$each], updatedAt: new Date() };
   });
   const response = { json(payload) { this.payload = payload; } };
   await sendWritingMessage({ params: { id: 'session-id' }, user: { _id: 'admin-id' }, body: { text: 'i go to japan yesterday' } }, response);
   assert.equal(response.payload.data.messages.at(-1).needsRewrite, true);
   assert.equal(response.payload.data.messages.at(-1).corrections.length, 4);
+  assert.equal(response.payload.data.messages.at(-1).correctedAnswer, 'I went to Japan yesterday.');
   assert.doesNotMatch(response.payload.data.messages.at(-1).text, /What else did you do/u);
 });
 
@@ -86,10 +89,10 @@ test('writing tutor holds the conversation until the full answer is corrected', 
     const prompt = JSON.parse(options.body).contents[0].parts[0].text;
     assert.match(prompt, /Previous answer needs a rewrite: true/);
     const result = [
-      { reply: 'Let us move on.', revisionAccepted: true, nextQuestion: 'Where next?', corrections: [] },
-      { reply: 'Let us move on.', revisionAccepted: false, nextQuestion: 'Where next?',
+      { reply: 'Let us move on.', revisionAccepted: true, nextQuestion: 'Where next?', corrections: [], correctedAnswer: '' },
+      { reply: 'Let us move on.', revisionAccepted: false, nextQuestion: 'Where next?', correctedAnswer: 'I went to Japan yesterday.',
         corrections: [{ original: 'go', suggestion: 'went', explanation: 'Vẫn cần thì quá khứ.' }] },
-      { reply: 'Good revision.', revisionAccepted: true, nextQuestion: 'What did you enjoy most in Japan?', corrections: [] },
+      { reply: 'Good revision.', revisionAccepted: true, nextQuestion: 'What did you enjoy most in Japan?', corrections: [], correctedAnswer: '' },
     ][calls++];
     return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(result) }] } }] });
   });

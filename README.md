@@ -94,3 +94,5 @@ Các endpoint Gemini ghi `Gemini token usage` trong log backend theo loại thao
 
 Trừ endpoint login và health check, mọi request phải có header
 `Authorization: Bearer <token>`.
+
+Access token hết hạn sau 15 phút và được cấp lại bằng refresh token trong cookie HttpOnly có hiệu lực 5 ngày. Mỗi lần đăng nhập bằng code tăng `tokenVersion` của tài khoản, nên phiên trên thiết bị khác bị thu hồi. Endpoint refresh chỉ xóa cookie khi token thực sự hết hạn hoặc không còn hợp lệ; lỗi cơ sở dữ liệu tạm thời không làm mất cookie.

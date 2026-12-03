@@ -35,10 +35,13 @@ export async function loginWithCode(request, response) {
   }
 
   ensureAccountIsActive(user);
-  const now = new Date();
-  user.lastSeenAt = now;
-  await user.save();
-  sendSession(response, user);
+  const signedInUser = await User.findOneAndUpdate(
+    { _id: user._id, isActive: { $ne: false } },
+    { $inc: { tokenVersion: 1 }, $set: { lastSeenAt: new Date() } },
+    { new: true, runValidators: true }
+  );
+  if (!signedInUser) throw new ApiError(403, 'This account is inactive.', undefined, 'ACCOUNT_INACTIVE');
+  sendSession(response, signedInUser);
 }
 
 export async function refreshSession(request, response) {
@@ -48,46 +51,43 @@ export async function refreshSession(request, response) {
     throw new ApiError(401, 'Your session has expired. Please sign in again.');
   }
 
+  let payload;
   try {
-    const payload = verifyRefreshToken(refreshToken);
-
-    if (payload.type !== 'refresh') {
-      throw new ApiError(
-        401,
-        'Your session has expired. Please sign in again.'
-      );
-    }
-
-    const user = await User.findById(payload.sub);
-
-    if (!user) {
-      throw new ApiError(
-        401,
-        'Your session has expired. Please sign in again.'
-      );
-    }
-
-    ensureAccountIsActive(user);
-
-    if (payload.version !== (user.tokenVersion || 0)) {
-      throw new ApiError(
-        401,
-        'Your session has expired. Please sign in again.'
-      );
-    }
-
-    response.json({
-      data: {
-        accessToken: createAccessToken(user),
-        user: serializeUser(user),
-      },
-    });
-  } catch (error) {
+    payload = verifyRefreshToken(refreshToken);
+  } catch {
     clearRefreshTokenCookie(response);
-
-    if (error instanceof ApiError) throw error;
     throw new ApiError(401, 'Your session has expired. Please sign in again.');
   }
+
+  if (payload.type !== 'refresh') {
+    clearRefreshTokenCookie(response);
+    throw new ApiError(401, 'Your session has expired. Please sign in again.');
+  }
+
+  const user = await User.findById(payload.sub);
+  if (!user) {
+    clearRefreshTokenCookie(response);
+    throw new ApiError(401, 'Your session has expired. Please sign in again.');
+  }
+
+  try {
+    ensureAccountIsActive(user);
+  } catch (error) {
+    clearRefreshTokenCookie(response);
+    throw error;
+  }
+
+  if (payload.version !== (user.tokenVersion || 0)) {
+    clearRefreshTokenCookie(response);
+    throw new ApiError(401, 'This account was signed in on another device.', undefined, 'SESSION_REPLACED');
+  }
+
+  response.json({
+    data: {
+      accessToken: createAccessToken(user),
+      user: serializeUser(user),
+    },
+  });
 }
 
 export async function logout(request, response) {
