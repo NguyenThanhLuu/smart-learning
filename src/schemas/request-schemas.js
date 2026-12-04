@@ -98,14 +98,12 @@ export const speakingSessionSchema = z.object({
 export const speakingTurnSchema = z.object({
   eventId: z.string().uuid(),
   learnerText: z.string().trim().max(2000),
-  tutorText: z.string().trim().min(1).max(3000),
-  outcome: z.enum(['greeting', 'pass', 'correction', 'clarification', 'unclear']),
+  tutorText: z.string().trim().max(3000),
+  outcome: z.enum(['live', 'greeting', 'pass', 'correction', 'clarification', 'unclear']),
   correctedSentence: z.string().trim().max(1000).default(''),
   explanationVi: z.string().trim().max(1600).default(''),
-});
-
-export const speakingAssessmentSchema = z.object({
-  learnerText: z.string().trim().min(1).max(2000),
+}).refine((turn) => turn.tutorText || (turn.outcome === 'live' && turn.learnerText), {
+  message: 'The speaking turn has no transcript.',
 });
 
 export const writingMessageSchema = z.object({

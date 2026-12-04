@@ -3,8 +3,8 @@ import mongoose from 'mongoose';
 const turnSchema = new mongoose.Schema({
   eventId: { type: String, required: true },
   learnerText: { type: String, default: '', maxlength: 2000 },
-  tutorText: { type: String, required: true, maxlength: 3000 },
-  outcome: { type: String, enum: ['greeting', 'pass', 'correction', 'clarification', 'unclear'], required: true },
+  tutorText: { type: String, default: '', maxlength: 3000 },
+  outcome: { type: String, enum: ['live', 'greeting', 'pass', 'correction', 'clarification', 'unclear'], required: true },
   correctedSentence: { type: String, default: '', maxlength: 1000 },
   explanationVi: { type: String, default: '', maxlength: 1600 },
 }, { _id: false, timestamps: true });
