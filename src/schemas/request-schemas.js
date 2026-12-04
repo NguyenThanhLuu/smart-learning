@@ -47,6 +47,16 @@ export const articleTranslationSchema = z.object({
   segment: z.string().trim().min(1).max(6000),
 });
 
+const selectionQuestionFields = {
+  question: z.string().trim().min(1, 'Write a question first.').max(1000),
+  history: z.array(z.object({
+    role: z.enum(['user', 'assistant']),
+    text: z.string().trim().min(1).max(2000),
+  })).max(8),
+};
+
+export const articleSelectionQuestionSchema = articleTranslationSchema.extend(selectionQuestionFields);
+
 export const articleFullTranslationSchema = z.object({
   cursor: z.number().int().min(0).max(2000),
 });
@@ -81,12 +91,16 @@ export const writingSessionSchema = z.object({
 
 export const writingMessageSchema = z.object({
   text: z.string().trim().min(1, 'Write a message first.').max(1000, 'Keep your message under 1000 characters.'),
+  dayStart: z.iso.datetime().optional(),
+  dayEnd: z.iso.datetime().optional(),
 });
 
 export const writingSelectionSchema = z.object({
   messageId: z.string().trim().min(1).max(50),
   text: z.string().trim().min(1).max(200),
 });
+
+export const writingSelectionQuestionSchema = writingSelectionSchema.extend(selectionQuestionFields);
 
 const vocabularyFieldsSchema = z.object({
   name: z

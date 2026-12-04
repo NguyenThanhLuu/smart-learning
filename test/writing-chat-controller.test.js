@@ -5,6 +5,48 @@ import { explainWritingSelection, sendWritingMessage } from '../src/controllers/
 import { requireRole } from '../src/middleware/require-role.js';
 import { WritingSession } from '../src/models/WritingSession.js';
 
+test('daily lesson recap uses all owned sessions and keeps an unfinished revision pending', async (context) => {
+  const now = new Date();
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const session = {
+    _id: { toString: () => 'session-id' }, topic: 'travel', revision: 2,
+    messages: [
+      { role: 'user', text: 'I go yesterday', createdAt: now },
+      { role: 'assistant', text: 'Please rewrite.', createdAt: now, needsRewrite: true,
+        correctedAnswer: 'I went yesterday.', rewriteSourceText: 'I go yesterday',
+        corrections: [{ original: 'go', suggestion: 'went', explanation: 'Dùng thì quá khứ.' }] },
+    ],
+  };
+  const otherSession = { topic: 'work-study', messages: [
+    { role: 'user', text: 'i study', createdAt: now },
+    { role: 'assistant', text: 'Capitalize I.', createdAt: now,
+      corrections: [{ original: 'i', suggestion: 'I', explanation: 'Viết hoa đại từ I.' }] },
+  ] };
+  context.mock.method(WritingSession, 'findOne', async () => session);
+  context.mock.method(WritingSession, 'find', (filter) => {
+    assert.equal(filter.user, 'learner-id');
+    assert.equal(filter['messages.createdAt'].$gte.toISOString(), dayStart.toISOString());
+    assert.equal(filter['messages.createdAt'].$lt.toISOString(), dayEnd.toISOString());
+    return { select: () => ({ lean: async () => [session, otherSession] }) };
+  });
+  context.mock.method(WritingSession, 'findOneAndUpdate', async (_filter, update) => ({
+    ...session, messages: [...session.messages, ...update.$push.messages.$each], updatedAt: now,
+  }));
+  const fetchMock = context.mock.method(globalThis, 'fetch', async () => { throw new Error('AI should not be called'); });
+  const response = { json(payload) { this.payload = payload; } };
+  await sendWritingMessage({ params: { id: 'session-id' }, user: { _id: 'learner-id' },
+    body: { text: 'Tổng hợp những bài học hôm nay tôi đã học', dayStart: dayStart.toISOString(), dayEnd: dayEnd.toISOString() },
+  }, response);
+  const recap = response.payload.data.messages.at(-1);
+  assert.match(recap.text, /1\. “go” → “went”/u);
+  assert.match(recap.text, /2\. “i” → “I”/u);
+  assert.equal(recap.needsRewrite, true);
+  assert.equal(recap.correctedAnswer, 'I went yesterday.');
+  assert.equal(recap.rewriteSourceText, 'I go yesterday');
+  assert.equal(fetchMock.mock.callCount(), 0);
+});
+
 test('writing chat rejects a non-admin before the route handler', () => {
   let error;
   requireRole('admin')({ user: { role: 'user' } }, {}, (value) => { error = value; });

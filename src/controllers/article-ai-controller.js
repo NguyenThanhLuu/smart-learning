@@ -6,6 +6,7 @@ import { ApiError } from '../utils/api-error.js';
 import { getTranslationChunks } from '../utils/article-translation.js';
 import { requestGeminiContent } from '../utils/gemini-request.js';
 import { getNativeLanguage } from '../utils/native-language.js';
+import { answerSelectionQuestion } from '../utils/answer-selection-question.js';
 
 function logGeminiUsage(operation, usage, model) {
   if (!usage || !Number.isFinite(usage.totalTokenCount)) return;
@@ -39,6 +40,14 @@ async function getContext(request) {
     context: content.slice(Math.max(0, segmentIndex - 250), segmentIndex + segment.length + 250),
     precedingContext: content.slice(Math.max(0, segmentIndex - 160), segmentIndex),
   };
+}
+
+export async function askArticleSelection(request, response) {
+  const { text, context } = await getContext(request);
+  const selectionIndex = context.indexOf(text);
+  const contextWindow = context.slice(Math.max(0, selectionIndex - 350), selectionIndex + text.length + 350);
+  const reply = await answerSelectionQuestion(request, { text, context: contextWindow });
+  response.json({ data: { reply } });
 }
 
 async function requestGemini(prompt, stream, signal, operation, plainText = false) {

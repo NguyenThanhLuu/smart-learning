@@ -5,13 +5,16 @@ import { Article } from '../models/Article.js';
 import { ArticleNarrationChunk } from '../models/ArticleNarrationChunk.js';
 import { articleContainsNarrationText } from '../utils/article-narration-source.js';
 import { detectSpeechLanguage } from '../utils/speech-language.js';
+import { orderSpeechModels, temporarilyAvoidSpeechModel } from '../utils/speech-routing.js';
 import { ApiError } from '../utils/api-error.js';
 
 const SPEECH_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const SPEECH_DEADLINE_MS = 45_000;
-const FALLBACK_RESERVE_MS = 10_000;
 const MIN_ATTEMPT_MS = 5_000;
-const RETRY_DELAYS_MS = [350, 700];
+const MAX_ATTEMPT_MS = 12_000;
+const RETRY_DELAY_MS = 350;
+const QUOTA_COOLDOWN_MS = 60_000;
+const ERROR_COOLDOWN_MS = 10_000;
 const MAX_CACHED_AUDIO_BYTES = 400 * 1024 * 1024;
 const MAX_CACHED_CHUNK_BYTES = 12 * 1024 * 1024;
 
@@ -93,45 +96,33 @@ async function requestSpeech({ key, model, text, language, signal, timeoutMs, at
 async function generateSpeechAudio(request) {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) throw new ApiError(503, 'AI speech is not configured.');
-  const [primary, fallback] = getSpeechModels();
+  const models = await orderSpeechModels(getSpeechModels());
   const language = request.speechLanguage || detectSpeechLanguage(request.body.text);
   const deadline = Date.now() + SPEECH_DEADLINE_MS;
-  let lastStatus;
-  let allowFallback = true;
+  const quotaBlocked = new Set();
 
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
-    if (request.signal?.aborted) break;
-    const remaining = deadline - Date.now();
-    const timeoutMs = Math.min(30_000, remaining - (fallback ? FALLBACK_RESERVE_MS : 0));
-    if (timeoutMs < MIN_ATTEMPT_MS) break;
-    const result = await requestSpeech({ key, model: primary, text: request.body.text, language, signal: request.signal, timeoutMs, attempt });
-    if (result.audio) {
-      return result.audio;
-    }
-    lastStatus = result.status;
-    if (!result.retryable) {
-      allowFallback = false;
-      break;
-    }
-    if (result.status === 429) break;
-    if (attempt < 3 && deadline - Date.now() >= FALLBACK_RESERVE_MS + MIN_ATTEMPT_MS + RETRY_DELAYS_MS[attempt - 1]) {
-      try { await delay(RETRY_DELAYS_MS[attempt - 1], undefined, { signal: request.signal }); }
+  const maxRounds = models.length === 1 ? 3 : 2;
+  for (let round = 1; round <= maxRounds; round += 1) {
+    if (quotaBlocked.size === models.length) break;
+    if (round > 1) {
+      try { await delay(RETRY_DELAY_MS, undefined, { signal: request.signal }); }
       catch { break; }
     }
-  }
-
-  if (fallback && allowFallback && !request.signal?.aborted) {
-    const timeoutMs = deadline - Date.now();
-    if (timeoutMs >= MIN_ATTEMPT_MS) {
-      const result = await requestSpeech({ key, model: fallback, text: request.body.text, language, signal: request.signal, timeoutMs, attempt: 1 });
-      if (result.audio) {
-        console.info('AI speech fallback succeeded', { model: fallback });
-        return result.audio;
+    for (const model of models) {
+      if (request.signal?.aborted || quotaBlocked.has(model)) continue;
+      const timeoutMs = Math.min(MAX_ATTEMPT_MS, deadline - Date.now());
+      if (timeoutMs < MIN_ATTEMPT_MS) break;
+      const result = await requestSpeech({ key, model, text: request.body.text, language, signal: request.signal, timeoutMs, attempt: round });
+      if (result.audio) return result.audio;
+      if (request.signal?.aborted) break;
+      if (!result.retryable) {
+        throw new ApiError(502, 'AI speech is temporarily unavailable.');
       }
-      lastStatus = result.status || lastStatus;
+      if (result.status === 429) quotaBlocked.add(model);
+      await temporarilyAvoidSpeechModel(model, result.status === 429 ? QUOTA_COOLDOWN_MS : ERROR_COOLDOWN_MS);
     }
   }
-  throw new ApiError(lastStatus === 429 ? 429 : 502, 'AI speech is temporarily unavailable.');
+  throw new ApiError(quotaBlocked.size === models.length ? 429 : 502, 'AI speech is temporarily unavailable.');
 }
 
 export async function generateSpeech(request, response) {

@@ -8,7 +8,7 @@ const correctionSchema = new mongoose.Schema({
 
 const messageSchema = new mongoose.Schema({
   role: { type: String, enum: ['user', 'assistant'], required: true },
-  text: { type: String, required: true, maxlength: 2000 },
+  text: { type: String, required: true, maxlength: 12000 },
   corrections: { type: [correctionSchema], default: [] },
   needsRewrite: { type: Boolean, default: false },
   correctedAnswer: { type: String, default: '', maxlength: 2000 },

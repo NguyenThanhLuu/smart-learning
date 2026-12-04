@@ -3,6 +3,8 @@ import { ApiError } from '../utils/api-error.js';
 import { generateGeminiJson } from '../utils/gemini-json.js';
 import { getWritingTopic, WRITING_TOPICS } from '../utils/writing-topics.js';
 import { getNativeLanguage } from '../utils/native-language.js';
+import { answerSelectionQuestion } from '../utils/answer-selection-question.js';
+import { buildDailyWritingSummary, getWritingDayBounds, isDailyWritingSummaryRequest } from '../utils/daily-writing-summary.js';
 
 const selectionSchema = {
   type: 'OBJECT',
@@ -13,7 +15,7 @@ const selectionSchema = {
   required: ['pronunciation', 'meaning'],
 };
 
-export async function explainWritingSelection(request, response) {
+async function getWritingSelectionContext(request) {
   const session = await WritingSession.findOne({ _id: request.params.id, user: request.user._id });
   if (!session) throw new ApiError(404, 'Conversation could not be found.');
   const messageIndex = session.messages.findIndex((item) => item._id?.toString() === request.body.messageId);
@@ -33,6 +35,17 @@ export async function explainWritingSelection(request, response) {
       text: item.text.slice(0, 700),
       ...(item.correctedAnswer ? { correctedAnswer: item.correctedAnswer.slice(0, 700) } : {}),
     }));
+  return { text, context };
+}
+
+export async function askWritingSelection(request, response) {
+  const { text, context } = await getWritingSelectionContext(request);
+  const reply = await answerSelectionQuestion(request, { text, context });
+  response.json({ data: { reply } });
+}
+
+export async function explainWritingSelection(request, response) {
+  const { text, context } = await getWritingSelectionContext(request);
   const language = getNativeLanguage(request);
   const result = await generateGeminiJson({
     operation: 'writing_selection',
@@ -103,7 +116,7 @@ export function listWritingTopics(_request, response) {
 }
 
 export async function listWritingSessions(request, response) {
-  const sessions = await WritingSession.find({ user: request.user._id })
+  const sessions = await WritingSession.find({ user: request.user._id, topic: { $ne: 'language-questions' } })
     .sort({ updatedAt: -1 }).limit(30).select('_id topic updatedAt').lean();
   response.json({ data: sessions.map((session) => serializeSession(session)) });
 }
@@ -141,6 +154,30 @@ export async function sendWritingMessage(request, response) {
   const outstandingCorrections = pendingRewrite
     ? [...session.messages].reverse().find((message) => message.role === 'assistant' && message.needsRewrite && message.corrections?.length)?.corrections || []
     : [];
+  if (isDailyWritingSummaryRequest(text)) {
+    const { start, end } = getWritingDayBounds(request.body);
+    const dailySessions = await WritingSession.find({
+      user: request.user._id,
+      'messages.createdAt': { $gte: start, $lt: end },
+    }).select('topic messages').lean();
+    const summary = buildDailyWritingSummary(dailySessions, { start, end }, language.code);
+    const updated = await WritingSession.findOneAndUpdate(
+      { _id: session._id, user: request.user._id, revision: session.revision },
+      {
+        $push: { messages: { $each: [
+          { role: 'user', text },
+          { role: 'assistant', text: summary, corrections: [], needsRewrite: pendingRewrite,
+            correctedAnswer: pendingRewrite ? lastTutorMessage.correctedAnswer || '' : '',
+            rewriteSourceText: pendingRewrite ? rewriteSourceText : '' },
+        ], $slice: -200 } },
+        $inc: { revision: 1 },
+      },
+      { new: true, runValidators: true },
+    );
+    if (!updated) throw new ApiError(409, 'This conversation changed. Reload it and try again.');
+    response.json({ data: serializeSession(updated, true) });
+    return;
+  }
   const history = session.messages.slice(-8).map((message) => ({
     role: message.role,
     text: message.text.slice(0, 900),
@@ -183,7 +220,7 @@ export async function sendWritingMessage(request, response) {
           { role: 'user', text },
           { role: 'assistant', text: reply, corrections: [], needsRewrite: true,
             correctedAnswer: lastTutorMessage.correctedAnswer || '', rewriteSourceText },
-        ], $slice: -80 } },
+        ], $slice: -200 } },
         $inc: { revision: 1 },
       },
       { new: true, runValidators: true },
@@ -217,7 +254,7 @@ export async function sendWritingMessage(request, response) {
         { role: 'assistant', text: tutorText, corrections, needsRewrite,
           correctedAnswer: needsRewrite ? correctedAnswer || lastTutorMessage?.correctedAnswer || '' : '',
           rewriteSourceText: needsRewrite ? rewriteSourceText || text : '' },
-      ], $slice: -80 } },
+      ], $slice: -200 } },
       $inc: { revision: 1 },
     },
     { new: true, runValidators: true },

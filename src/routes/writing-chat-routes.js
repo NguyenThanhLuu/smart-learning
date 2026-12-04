@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { createWritingSession, explainWritingSelection, getWritingSession, listWritingSessions, listWritingTopics, sendWritingMessage } from '../controllers/writing-chat-controller.js';
+import { askWritingSelection, createWritingSession, explainWritingSelection, getWritingSession, listWritingSessions, listWritingTopics, sendWritingMessage } from '../controllers/writing-chat-controller.js';
 import { requireFeature } from '../middleware/require-feature.js';
 import { validateBody } from '../middleware/validate-body.js';
-import { writingMessageSchema, writingSelectionSchema, writingSessionSchema } from '../schemas/request-schemas.js';
+import { writingMessageSchema, writingSelectionQuestionSchema, writingSelectionSchema, writingSessionSchema } from '../schemas/request-schemas.js';
 import { asyncHandler } from '../utils/async-handler.js';
 
 const router = Router();
@@ -30,5 +30,6 @@ router.route('/sessions')
 router.get('/sessions/:id', asyncHandler(getWritingSession));
 router.post('/sessions/:id/messages', messageLimit, validateBody(writingMessageSchema), asyncHandler(sendWritingMessage));
 router.post('/sessions/:id/explain', selectionLimit, validateBody(writingSelectionSchema), asyncHandler(explainWritingSelection));
+router.post('/sessions/:id/ask-selection', messageLimit, validateBody(writingSelectionQuestionSchema), asyncHandler(askWritingSelection));
 
 export default router;

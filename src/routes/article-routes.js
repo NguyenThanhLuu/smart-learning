@@ -9,6 +9,7 @@ import {
 } from "../controllers/article-controller.js";
 import rateLimit from "express-rate-limit";
 import {
+  askArticleSelection,
   explainSelection,
   getSavedArticleTranslation,
   translateArticleChunk,
@@ -29,6 +30,7 @@ import {
   youtubeTranscriptSchema,
   articleSpeechSchema,
   articleNarrationProgressSchema,
+  articleSelectionQuestionSchema,
 } from "../schemas/request-schemas.js";
 import { asyncHandler } from "../utils/async-handler.js";
 
@@ -36,6 +38,13 @@ const router = Router();
 const translationLimit = rateLimit({
   windowMs: 60_000,
   limit: 200,
+  keyGenerator: (request) => request.user._id.toString(),
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+});
+const questionLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 20,
   keyGenerator: (request) => request.user._id.toString(),
   standardHeaders: "draft-7",
   legacyHeaders: false,
@@ -52,6 +61,13 @@ router.post(
   translationLimit,
   validateBody(articleTranslationSchema),
   asyncHandler(explainSelection),
+);
+router.post(
+  "/:id/ask-selection",
+  requireFeature("writingTutor"),
+  questionLimit,
+  validateBody(articleSelectionQuestionSchema),
+  asyncHandler(askArticleSelection),
 );
 router.post(
   "/:id/translate",
