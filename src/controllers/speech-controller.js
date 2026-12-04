@@ -97,7 +97,7 @@ async function generateSpeechAudio(request) {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) throw new ApiError(503, 'AI speech is not configured.');
   const models = await orderSpeechModels(getSpeechModels());
-  const language = request.speechLanguage || detectSpeechLanguage(request.body.text);
+  const language = request.speechLanguage || request.body.language || detectSpeechLanguage(request.body.text);
   const deadline = Date.now() + SPEECH_DEADLINE_MS;
   const quotaBlocked = new Set();
 

@@ -7,6 +7,7 @@ import { Article } from '../src/models/Article.js';
 import { ArticleNarrationChunk } from '../src/models/ArticleNarrationChunk.js';
 import { SpeechRoutingState } from '../src/models/SpeechRoutingState.js';
 import { requireFeature } from '../src/middleware/require-feature.js';
+import { speechSchema } from '../src/schemas/request-schemas.js';
 
 test.beforeEach((context) => {
   context.mock.method(SpeechRoutingState, 'findOneAndUpdate', async () => ({ sequence: 1 }));
@@ -48,6 +49,25 @@ test('asks the TTS model for native Vietnamese pronunciation', async (context) =
   });
   const response = { json(payload) { this.payload = payload; } };
   await generateSpeech({ body: { text: 'Xin chào, tôi đang đọc tiếng Việt.' } }, response);
+  assert.equal(response.payload.data.audio, audio);
+});
+
+test('speaking tutor can set the AI voice language for a bilingual reply', async (context) => {
+  const previous = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  context.after(() => {
+    if (previous === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previous;
+  });
+  const audio = Buffer.from('RIFFsample').toString('base64');
+  context.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const body = JSON.parse(options.body);
+    assert.match(body.input[0].content[0].annotations[0].style, /native Vietnamese/u);
+    return Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio }] }] });
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  const body = speechSchema.parse({ text: 'Hello Lisa.', language: 'vi-VN' });
+  await generateSpeech({ body }, response);
   assert.equal(response.payload.data.audio, audio);
 });
 

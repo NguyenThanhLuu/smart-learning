@@ -70,6 +70,7 @@ export const userPermissionsSchema = z.object({
 
 export const speechSchema = z.object({
   text: z.string().trim().min(1).max(1200),
+  language: z.enum(['en-US', 'vi-VN']).optional(),
 });
 
 export const articleSpeechSchema = speechSchema.extend({
@@ -91,7 +92,7 @@ export const writingSessionSchema = z.object({
 });
 
 export const speakingSessionSchema = z.object({
-  topic: z.string().trim().min(1).max(40),
+  topic: z.string().trim().min(1).max(40).optional(),
 });
 
 export const speakingTurnSchema = z.object({

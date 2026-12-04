@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { assessSpeakingTurn, saveSpeakingTurn } from '../src/controllers/speaking-chat-controller.js';
+import { assessSpeakingTurn, createSpeakingSession, saveSpeakingTurn } from '../src/controllers/speaking-chat-controller.js';
 import { SpeakingSession } from '../src/models/SpeakingSession.js';
 import { speakingTurnSchema } from '../src/schemas/request-schemas.js';
 import { buildSpeakingInstructions, createSpeakingLiveToken } from '../src/utils/speaking-live.js';
@@ -10,7 +10,7 @@ import { getSpeakingTopic } from '../src/utils/speaking-topics.js';
 const userId = '507f1f77bcf86cd799439011';
 
 function makeResponse() {
-  return { json(value) { this.payload = value; } };
+  return { status(code) { this.statusCode = code; return this; }, json(value) { this.payload = value; } };
 }
 
 test('speaking token is limited to the Live model and keeps the API key on the server', async (context) => {
@@ -33,13 +33,21 @@ test('speaking token is limited to the Live model and keeps the API key on the s
 
 test('speaking prompt keeps a correction pending after resuming a conversation', () => {
   const prompt = buildSpeakingInstructions({
-    topic: getSpeakingTopic('travel'),
     pendingCorrection: 'I went to Paris last year.',
     recentTurns: [{ learnerText: 'I go to Paris last year.', tutorText: 'Try that again.', outcome: 'correction' }],
   });
-  assert.match(prompt, /warm female American English speaking tutor/u);
+  assert.match(prompt, /Your name is Lisa/u);
   assert.match(prompt, /I went to Paris last year/u);
   assert.match(prompt, /Recent context/u);
+  assert.equal(getSpeakingTopic('travel')?.id, 'travel');
+});
+
+test('a new speaking conversation starts without choosing a topic', async (context) => {
+  context.mock.method(SpeakingSession, 'create', async (values) => new SpeakingSession(values));
+  const response = makeResponse();
+  await createSpeakingSession({ user: { _id: userId }, body: {} }, response);
+  assert.equal(response.statusCode, 201);
+  assert.equal(response.payload.data.topic, 'free-chat');
 });
 
 test('speaking corrections remain pending through clarification and clear after a successful repeat', async (context) => {
@@ -66,7 +74,7 @@ test('speaking corrections remain pending through clarification and clear after 
   assert.equal(response.payload.data.turns.length, 3);
 });
 
-test('speaking assessment requests a complete correction before the next topic question', async (context) => {
+test('speaking assessment requests a complete correction before the next conversation question', async (context) => {
   const previous = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'test-key';
   context.after(() => { if (previous === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = previous; });
@@ -74,10 +82,10 @@ test('speaking assessment requests a complete correction before the next topic q
   context.mock.method(globalThis, 'fetch', async (_url, options) => {
     const prompt = JSON.parse(options.body).contents[0].parts[0].text;
     assert.match(prompt, /I go to Paris last year/u);
-    assert.match(prompt, /Do not ask a new topic question in clarification or correction/u);
+    assert.match(prompt, /do not ask a new conversation question/u);
     return { ok: true, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({
       outcome: 'correction', correctedSentence: 'I went to Paris last year.',
-      explanationVi: 'Dùng went cho quá khứ.', reply: '',
+      explanationVi: 'Dùng went cho quá khứ.', reply: '', replyLanguage: 'en-US',
     }) }] } }] }) };
   });
   const response = makeResponse();
@@ -86,4 +94,19 @@ test('speaking assessment requests a complete correction before the next topic q
   assert.equal(response.payload.data.correctedSentence, 'I went to Paris last year.');
   assert.match(response.payload.data.spokenReply, /Please repeat that sentence/u);
   assert.doesNotMatch(response.payload.data.spokenReply, /\?/u);
+});
+
+test('Lisa can answer a Vietnamese question without treating it as an English error', async (context) => {
+  const previous = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  context.after(() => { if (previous === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = previous; });
+  context.mock.method(SpeakingSession, 'findOne', async () => ({ topic: 'free-chat', pendingCorrection: '', turns: [] }));
+  context.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({
+    outcome: 'pass', correctedSentence: '', explanationVi: '',
+    reply: 'Bạn muốn kể về ngày hôm nay không?', replyLanguage: 'vi-VN',
+  }) }] } }] }) }));
+  const response = makeResponse();
+  await assessSpeakingTurn({ params: { id: 'session-id' }, user: { _id: userId }, body: { learnerText: 'Hôm nay mình nên nói chuyện về gì?' } }, response);
+  assert.equal(response.payload.data.outcome, 'pass');
+  assert.equal(response.payload.data.replyLanguage, 'vi-VN');
 });
