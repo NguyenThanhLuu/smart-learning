@@ -35,6 +35,7 @@ const userSchema = new mongoose.Schema(
     },
     permissions: {
       writingTutor: { type: Boolean, default: false },
+      speakingTutor: { type: Boolean, default: false },
       fullArticleTranslation: { type: Boolean, default: false },
       articleReadAloud: { type: Boolean, default: false },
     },

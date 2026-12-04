@@ -56,7 +56,7 @@ test('uses the fallback model after a Gemini 503 and returns the valid response'
   assert.match(urls[0], /gemini-3\.1-flash-lite:generateContent$/);
   assert.match(urls[1], /gemini-3\.5-flash-lite:generateContent$/);
   assert.equal(bodies[0], bodies[1]);
-  assert.equal(warnings[0][0], 'Gemini model fallback');
+  assert.equal(warnings[0][0], 'Gemini request failed');
   assert.equal(warnings[0][1].httpStatus, 503);
 });
 
@@ -72,10 +72,10 @@ test('returns an error when both Gemini models are unavailable', async (context)
   await assert.rejects(generateGeminiJson({ prompt: 'hello', schema, operation: 'vocabulary_suggestion' }), {
     statusCode: 502,
   });
-  assert.equal(calls, 2);
+  assert.equal(calls, 4);
 });
 
-test('does not switch models for a Gemini quota error', async (context) => {
+test('switches models for a Gemini quota error without retrying either model', async (context) => {
   configureKey(context);
   context.mock.method(console, 'warn', () => {});
   let calls = 0;
@@ -87,7 +87,7 @@ test('does not switch models for a Gemini quota error', async (context) => {
   await assert.rejects(generateGeminiJson({ prompt: 'hello', schema, operation: 'vocabulary_suggestion' }), {
     statusCode: 429,
   });
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
 });
 
 test('allows the fallback model to be disabled', async (context) => {
@@ -103,5 +103,47 @@ test('allows the fallback model to be disabled', async (context) => {
   await assert.rejects(generateGeminiJson({ prompt: 'hello', schema, operation: 'vocabulary_suggestion' }), {
     statusCode: 502,
   });
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
+});
+
+test('uses the other model after a quota error when it is available', async (context) => {
+  configureKey(context);
+  context.mock.method(console, 'warn', () => {});
+  context.mock.method(console, 'info', () => {});
+  const urls = [];
+  context.mock.method(globalThis, 'fetch', async (url) => {
+    urls.push(url);
+    return urls.length === 1
+      ? { ok: false, status: 429, json: async () => ({ error: { status: 'RESOURCE_EXHAUSTED' } }) }
+      : { ok: true, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"meaning":"hello"}' }] } }] }) };
+  });
+  assert.deepEqual(await generateGeminiJson({ prompt: 'hello', schema, operation: 'vocabulary_suggestion' }), { meaning: 'hello' });
+  assert.match(urls[1], /gemini-3\.5-flash-lite:generateContent$/);
+});
+
+test('uses the other model after a transport failure', async (context) => {
+  configureKey(context);
+  context.mock.method(console, 'warn', () => {});
+  context.mock.method(console, 'info', () => {});
+  let calls = 0;
+  context.mock.method(globalThis, 'fetch', async () => {
+    calls += 1;
+    if (calls === 1) throw new Error('Connection reset');
+    return { ok: true, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"meaning":"hello"}' }] } }] }) };
+  });
+  assert.deepEqual(await generateGeminiJson({ prompt: 'hello', schema, operation: 'vocabulary_suggestion' }), { meaning: 'hello' });
+  assert.equal(calls, 2);
+});
+
+test('uses the other model after incomplete JSON', async (context) => {
+  configureKey(context);
+  context.mock.method(console, 'warn', () => {});
+  context.mock.method(console, 'info', () => {});
+  let calls = 0;
+  context.mock.method(globalThis, 'fetch', async () => {
+    calls += 1;
+    return { ok: true, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: calls === 1 ? '{}' : '{"meaning":"hello"}' }] } }] }) };
+  });
+  assert.deepEqual(await generateGeminiJson({ prompt: 'hello', schema, operation: 'vocabulary_suggestion' }), { meaning: 'hello' });
+  assert.equal(calls, 2);
 });

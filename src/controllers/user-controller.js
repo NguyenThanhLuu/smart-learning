@@ -109,11 +109,12 @@ export async function deactivateUserAccount(request, response) {
 }
 
 export async function updateUserPermissions(request, response) {
-  const { writingTutor, fullArticleTranslation, articleReadAloud } = request.body;
+  const { writingTutor, speakingTutor, fullArticleTranslation, articleReadAloud } = request.body;
   const user = await User.findOneAndUpdate(
     { _id: request.params.id, role: 'user' },
     { $set: {
       'permissions.writingTutor': writingTutor,
+      ...(speakingTutor === undefined ? {} : { 'permissions.speakingTutor': speakingTutor }),
       'permissions.fullArticleTranslation': fullArticleTranslation,
       ...(articleReadAloud === undefined ? {} : { 'permissions.articleReadAloud': articleReadAloud }),
     } },

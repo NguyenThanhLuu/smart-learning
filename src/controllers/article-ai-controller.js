@@ -50,7 +50,7 @@ export async function askArticleSelection(request, response) {
   response.json({ data: { reply } });
 }
 
-async function requestGemini(prompt, stream, signal, operation, plainText = false) {
+async function requestGemini(prompt, stream, signal, operation, plainText = false, parseResponse, invalidResponseMessage) {
   return requestGeminiContent({
     body: {
       contents: [{ parts: [{ text: prompt }] }],
@@ -73,6 +73,8 @@ async function requestGemini(prompt, stream, signal, operation, plainText = fals
     operation,
     notConfiguredMessage: 'AI translation is not configured.',
     unavailableMessage: 'AI translation is temporarily unavailable.',
+    parseResponse,
+    invalidResponseMessage,
   });
 }
 
@@ -141,26 +143,24 @@ export async function translateArticleChunk(request, response) {
   }
 
   const prompt = `Translate the TARGET PART of this English article into natural, accurate ${language.name} prose. Translate every idea without summarizing, inventing details, or adding explanations. Use the title and surrounding English context only to resolve meaning; do not translate the context. Keep sentences coherent with the rest of the article. Return only the ${language.name} translation of TARGET PART, with no timestamps, speaker markers, headings, or markdown. Article title: ${JSON.stringify(article.title || '')}. Previous English context: ${JSON.stringify(chunks[cursor - 1]?.slice(-250) || '')}. TARGET PART: ${JSON.stringify(chunks[cursor])}. Following English context: ${JSON.stringify(chunks[cursor + 1]?.slice(0, 250) || '')}.`;
-  const { response: upstream, model } = await requestGemini(prompt, false, request.signal, 'full_article', true);
-  let translatedText;
-  let finishReason;
-  try {
-    const payload = await upstream.json();
-    logGeminiUsage('full_article', payload.usageMetadata, model);
-    finishReason = payload.candidates?.[0]?.finishReason;
-    translatedText = payload.candidates?.[0]?.content?.parts
-      ?.filter((part) => !part.thought)
-      .map((part) => part.text || '')
-      .join('')
-      .replace(/^[ \t]*\d{1,3}:\d{2}(?::\d{2})?(?:[ \t]+|$)/gmu, '')
-      .trim();
-  } catch {
-    throw new ApiError(502, 'AI returned an invalid article translation.');
-  }
-  if (finishReason && finishReason !== 'STOP') {
-    throw new ApiError(502, 'AI returned an incomplete article translation. Please try again.');
-  }
-  if (!translatedText) throw new ApiError(502, 'AI returned an empty article translation.');
+  const { result: initialText } = await requestGemini(prompt, false, request.signal, 'full_article', true,
+    async (upstream, model) => {
+      const payload = await upstream.json();
+      logGeminiUsage('full_article', payload.usageMetadata, model);
+      const finishReason = payload.candidates?.[0]?.finishReason;
+      if (finishReason && finishReason !== 'STOP') {
+        throw new ApiError(502, 'AI returned an incomplete article translation. Please try again.');
+      }
+      const text = payload.candidates?.[0]?.content?.parts
+        ?.filter((part) => !part.thought)
+        .map((part) => part.text || '')
+        .join('')
+        .replace(/^[ \t]*\d{1,3}:\d{2}(?::\d{2})?(?:[ \t]+|$)/gmu, '')
+        .trim();
+      if (!text) throw new ApiError(502, 'AI returned an empty article translation.');
+      return text;
+    }, 'AI returned an invalid article translation.');
+  let translatedText = initialText;
   try {
     await ArticleTranslationChunk.create({ ...cacheFilter, text: translatedText });
   } catch (error) {
@@ -180,18 +180,17 @@ export async function explainSelection(request, response) {
   const { text, context } = await getContext(request);
   const language = getNativeLanguage(request);
   const prompt = `You help a ${language.name} learner understand English in context. Selected English: ${JSON.stringify(text)}. Article context: ${JSON.stringify(context)}. Return a JSON object with pronunciation and meaning. meaning is natural ${language.name}, accurate to this context. pronunciation is a broad General American English IPA transcription of the selected word or entire phrase. Use IPA symbols, primary stress where appropriate, and pronounce grammatical endings such as final /s/ and /z/. For example, lots is /lɑts/ and hello my name is /həˈloʊ maɪ neɪm/. Return the IPA transcription without surrounding slashes, phonetic respelling, labels, or explanations.`;
-  const { response: upstream, model } = await requestGemini(prompt, false, request.signal, 'selection');
-  let result;
-  try {
-    const payload = await upstream.json();
-    logGeminiUsage('selection', payload.usageMetadata, model);
-    result = JSON.parse(payload.candidates?.[0]?.content?.parts?.filter((part) => !part.thought).map((part) => part.text || '').join('') || '');
-  } catch {
-    throw new ApiError(502, 'AI returned an invalid translation.');
-  }
-  if (typeof result.pronunciation !== 'string' || typeof result.meaning !== 'string' || !result.pronunciation.trim() || !result.meaning.trim()) {
-    throw new ApiError(502, 'AI returned an incomplete translation.');
-  }
+  const { result } = await requestGemini(prompt, false, request.signal, 'selection', false,
+    async (upstream, model) => {
+      const payload = await upstream.json();
+      logGeminiUsage('selection', payload.usageMetadata, model);
+      const value = JSON.parse(payload.candidates?.[0]?.content?.parts?.filter((part) => !part.thought).map((part) => part.text || '').join('') || '');
+      if (typeof value.pronunciation !== 'string' || typeof value.meaning !== 'string'
+        || !value.pronunciation.trim() || !value.meaning.trim()) {
+        throw new ApiError(502, 'AI returned an incomplete translation.');
+      }
+      return value;
+    }, 'AI returned an invalid translation.');
   response.json({ data: {
     text,
     pronounce: result.pronunciation.trim().replace(/^\/+|\/+$/gu, '').replace(/\s*\/\s*/gu, ' ').replace(/\s+/gu, ' ').trim(),

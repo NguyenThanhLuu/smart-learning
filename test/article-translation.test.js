@@ -92,6 +92,35 @@ test('translates an owned article without sending timestamps to Gemini', async (
   assert.doesNotMatch(JSON.stringify(tokenLog), /test-key|Hello there/u);
 });
 
+test('tries the other text model when a full-article translation is incomplete', async (context) => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  context.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  });
+  context.mock.method(Article, 'findOne', async () => ({ content: '0:00\tHello there.' }));
+  context.mock.method(ArticleTranslationChunk, 'findOne', async () => null);
+  context.mock.method(ArticleTranslationChunk, 'create', async (part) => part);
+  context.mock.method(console, 'warn', () => {});
+  context.mock.method(console, 'info', () => {});
+  const models = [];
+  context.mock.method(globalThis, 'fetch', async (url) => {
+    models.push(url);
+    return Response.json({ candidates: [{
+      finishReason: models.length === 1 ? 'MAX_TOKENS' : 'STOP',
+      content: { parts: [{ text: 'Xin chào.' }] },
+    }] });
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  await translateArticleChunk({
+    params: { id: 'article-id' }, user: { _id: 'user-id', role: 'admin' }, body: { cursor: 0 },
+  }, response);
+  assert.equal(response.payload.data.text, 'Xin chào.');
+  assert.match(models[0], /gemini-3\.1-flash-lite:generateContent$/);
+  assert.match(models[1], /gemini-3\.5-flash-lite:generateContent$/);
+});
+
 test('resumes a partially saved translation from the next article chunk', async (context) => {
   const content = '0:00\t' + 'A complete sentence. '.repeat(450);
   const chunks = getTranslationChunks(content);

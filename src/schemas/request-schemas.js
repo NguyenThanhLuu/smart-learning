@@ -63,6 +63,7 @@ export const articleFullTranslationSchema = z.object({
 
 export const userPermissionsSchema = z.object({
   writingTutor: z.boolean(),
+  speakingTutor: z.boolean().optional(),
   fullArticleTranslation: z.boolean(),
   articleReadAloud: z.boolean().optional(),
 });
@@ -87,6 +88,23 @@ export const vocabularySuggestionSchema = z.object({
 
 export const writingSessionSchema = z.object({
   topic: z.string().trim().min(1).max(40),
+});
+
+export const speakingSessionSchema = z.object({
+  topic: z.string().trim().min(1).max(40),
+});
+
+export const speakingTurnSchema = z.object({
+  eventId: z.string().uuid(),
+  learnerText: z.string().trim().max(2000),
+  tutorText: z.string().trim().min(1).max(3000),
+  outcome: z.enum(['greeting', 'pass', 'correction', 'clarification', 'unclear']),
+  correctedSentence: z.string().trim().max(1000).default(''),
+  explanationVi: z.string().trim().max(1600).default(''),
+});
+
+export const speakingAssessmentSchema = z.object({
+  learnerText: z.string().trim().min(1).max(2000),
 });
 
 export const writingMessageSchema = z.object({
