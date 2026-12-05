@@ -26,6 +26,7 @@ export function serializeUser(user) {
     permissions: {
       writingTutor: value.role === 'admin' || value.permissions?.writingTutor === true,
       speakingTutor: value.role === 'admin' || value.permissions?.speakingTutor === true,
+      liveInterpreter: value.role === 'admin' || value.permissions?.liveInterpreter === true,
       fullArticleTranslation: value.role === 'admin' || value.permissions?.fullArticleTranslation === true,
       articleReadAloud: value.role === 'admin' || value.permissions?.articleReadAloud === true,
     },

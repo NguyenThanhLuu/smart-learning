@@ -12,6 +12,7 @@ const turnSchema = new mongoose.Schema({
 const speakingSessionSchema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   topic: { type: String, required: true },
+  title: { type: String, default: '', trim: true, maxlength: 120 },
   pendingCorrection: { type: String, default: '', maxlength: 1000 },
   turns: { type: [turnSchema], default: [] },
 }, { timestamps: true });

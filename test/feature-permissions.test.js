@@ -30,14 +30,15 @@ test('admin updates only a regular account feature permissions', async (context)
     assert.deepEqual(update, { $set: {
       'permissions.writingTutor': true,
       'permissions.speakingTutor': true,
+      'permissions.liveInterpreter': true,
       'permissions.fullArticleTranslation': false,
       'permissions.articleReadAloud': true,
     } });
     assert.equal(options.runValidators, true);
-    return { _id: 'account-id', name: 'Learner', role: 'user', permissions: { writingTutor: true, speakingTutor: true, fullArticleTranslation: false, articleReadAloud: true } };
+    return { _id: 'account-id', name: 'Learner', role: 'user', permissions: { writingTutor: true, speakingTutor: true, liveInterpreter: true, fullArticleTranslation: false, articleReadAloud: true } };
   });
   const response = { json(payload) { this.payload = payload; } };
-  await updateUserPermissions({ params: { id: 'account-id' }, body: { writingTutor: true, speakingTutor: true, fullArticleTranslation: false, articleReadAloud: true } }, response);
-  assert.deepEqual(response.payload.data.permissions, { writingTutor: true, speakingTutor: true, fullArticleTranslation: false, articleReadAloud: true });
-  assert.deepEqual(serializeUser({ role: 'admin' }).permissions, { writingTutor: true, speakingTutor: true, fullArticleTranslation: true, articleReadAloud: true });
+  await updateUserPermissions({ params: { id: 'account-id' }, body: { writingTutor: true, speakingTutor: true, liveInterpreter: true, fullArticleTranslation: false, articleReadAloud: true } }, response);
+  assert.deepEqual(response.payload.data.permissions, { writingTutor: true, speakingTutor: true, liveInterpreter: true, fullArticleTranslation: false, articleReadAloud: true });
+  assert.deepEqual(serializeUser({ role: 'admin' }).permissions, { writingTutor: true, speakingTutor: true, liveInterpreter: true, fullArticleTranslation: true, articleReadAloud: true });
 });

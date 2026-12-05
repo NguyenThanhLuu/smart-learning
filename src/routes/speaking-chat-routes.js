@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { createSpeakingSession, getSpeakingSession, getSpeakingToken, listSpeakingSessions, listSpeakingTopics, saveSpeakingTurn } from '../controllers/speaking-chat-controller.js';
+import { createSpeakingSession, getSpeakingSession, getSpeakingToken, listSpeakingSessions, listSpeakingTopics, saveSpeakingTurn, speakingHistory } from '../controllers/speaking-chat-controller.js';
 import { requireFeature } from '../middleware/require-feature.js';
 import { validateBody } from '../middleware/validate-body.js';
-import { speakingSessionSchema, speakingTurnSchema } from '../schemas/request-schemas.js';
+import { conversationTitleSchema, speakingSessionSchema, speakingTurnSchema } from '../schemas/request-schemas.js';
 import { asyncHandler } from '../utils/async-handler.js';
 
 const router = Router();
@@ -12,8 +12,14 @@ const turnLimit = rateLimit({ windowMs: 60_000, limit: 40, keyGenerator: (reques
 
 router.use(requireFeature('speakingTutor'));
 router.get('/topics', listSpeakingTopics);
-router.route('/sessions').get(asyncHandler(listSpeakingSessions)).post(validateBody(speakingSessionSchema), asyncHandler(createSpeakingSession));
-router.get('/sessions/:id', asyncHandler(getSpeakingSession));
+router.route('/sessions')
+  .get(asyncHandler(listSpeakingSessions))
+  .post(validateBody(speakingSessionSchema), asyncHandler(createSpeakingSession))
+  .delete(asyncHandler(speakingHistory.clear));
+router.route('/sessions/:id')
+  .get(asyncHandler(getSpeakingSession))
+  .patch(validateBody(conversationTitleSchema), asyncHandler(speakingHistory.rename))
+  .delete(asyncHandler(speakingHistory.remove));
 router.post('/sessions/:id/token', tokenLimit, asyncHandler(getSpeakingToken));
 router.post('/sessions/:id/turns', turnLimit, validateBody(speakingTurnSchema), asyncHandler(saveSpeakingTurn));
 

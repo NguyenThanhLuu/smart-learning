@@ -5,6 +5,7 @@ import { getWritingTopic, WRITING_TOPICS } from '../utils/writing-topics.js';
 import { getNativeLanguage } from '../utils/native-language.js';
 import { answerSelectionQuestion } from '../utils/answer-selection-question.js';
 import { buildDailyWritingSummary, getWritingDayBounds, isDailyWritingSummaryRequest } from '../utils/daily-writing-summary.js';
+import { conversationHistory } from './conversation-history.js';
 
 const selectionSchema = {
   type: 'OBJECT',
@@ -106,10 +107,13 @@ function serializeSession(session, includeMessages = false) {
   return {
     id: session._id.toString(),
     topic: session.topic,
+    title: session.title || '',
     updatedAt: session.updatedAt,
     ...(includeMessages ? { messages: session.messages.map(serializeMessage) } : {}),
   };
 }
+
+export const writingHistory = conversationHistory(WritingSession, serializeSession, { topic: { $ne: 'language-questions' } });
 
 export function listWritingTopics(_request, response) {
   response.json({ data: WRITING_TOPICS });
@@ -117,7 +121,7 @@ export function listWritingTopics(_request, response) {
 
 export async function listWritingSessions(request, response) {
   const sessions = await WritingSession.find({ user: request.user._id, topic: { $ne: 'language-questions' } })
-    .sort({ updatedAt: -1 }).limit(30).select('_id topic updatedAt').lean();
+    .sort({ updatedAt: -1 }).select('_id topic title updatedAt').lean();
   response.json({ data: sessions.map((session) => serializeSession(session)) });
 }
 

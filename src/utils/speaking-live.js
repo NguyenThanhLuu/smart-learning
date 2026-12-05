@@ -7,10 +7,19 @@ export function getSpeakingLiveModel() {
   return process.env.GEMINI_LIVE_MODEL?.trim() || DEFAULT_MODEL;
 }
 
-export async function createSpeakingLiveToken() {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) throw new ApiError(503, 'Speaking tutor is not configured yet.');
+export function createSpeakingLiveToken() {
   const model = getSpeakingLiveModel();
+  return createGeminiLiveToken({
+    model: `models/${model}`,
+    generationConfig: { responseModalities: ['AUDIO'] },
+    sessionResumption: {},
+  });
+}
+
+export async function createGeminiLiveToken(setup, featureName = 'Speaking tutor') {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) throw new ApiError(503, `${featureName} is not configured yet.`);
+  const model = setup.model.slice('models/'.length);
   const now = Date.now();
   let upstream;
   try {
@@ -21,11 +30,7 @@ export async function createSpeakingLiveToken() {
         uses: 1,
         newSessionExpireTime: new Date(now + 60_000).toISOString(),
         expireTime: new Date(now + 30 * 60_000).toISOString(),
-        bidiGenerateContentSetup: {
-          model: `models/${model}`,
-          generationConfig: { responseModalities: ['AUDIO'] },
-          sessionResumption: {},
-        },
+        bidiGenerateContentSetup: setup,
       }),
       signal: AbortSignal.timeout(12_000),
     });
@@ -38,7 +43,7 @@ export async function createSpeakingLiveToken() {
     console.error('Gemini Live token request failed', { stage: 'upstream', httpStatus: upstream.status, upstreamStatus: failure?.error?.status });
     const status = upstream.status === 429 ? 429 : 503;
     throw new ApiError(status, status === 429
-      ? 'Speaking tutor is busy. Please wait a moment and try again.'
+      ? `${featureName} is busy. Please wait a moment and try again.`
       : 'Lisa could not connect right now. Please try again.');
   }
   const payload = await upstream.json().catch(() => null);

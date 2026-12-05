@@ -2,22 +2,15 @@ import { SpeakingSession } from '../models/SpeakingSession.js';
 import { ApiError } from '../utils/api-error.js';
 import { buildSpeakingInstructions, createSpeakingLiveToken } from '../utils/speaking-live.js';
 import { FREE_CHAT_TOPIC, getSpeakingTopic, SPEAKING_TOPICS } from '../utils/speaking-topics.js';
+import { conversationHistory } from './conversation-history.js';
 
-const OPENING_QUESTIONS = [
-  'What made today interesting for you?',
-  'What is a small thing you have enjoyed recently?',
-  'If you had a free afternoon tomorrow, how would you spend it?',
-  'What is something you have changed your mind about lately?',
-  'What place near you would you like to show a visitor?',
-  'What is a skill you would love to learn this year?',
-  'What is a funny or surprising thing that happened this week?',
-  'If you could ask your future self one question, what would it be?',
-];
+const OPENING_LINE = "Hello, I'm Lisa. How can I help you?";
 
 function serializeSession(session, includeTurns = false) {
   return {
     id: session._id.toString(),
     topic: session.topic,
+    title: session.title || '',
     pendingCorrection: session.pendingCorrection || '',
     updatedAt: session.updatedAt,
     ...(includeTurns ? { turns: session.turns.map((turn) => ({
@@ -32,6 +25,8 @@ function serializeSession(session, includeTurns = false) {
   };
 }
 
+export const speakingHistory = conversationHistory(SpeakingSession, serializeSession);
+
 async function findOwnedSession(request) {
   const session = await SpeakingSession.findOne({ _id: request.params.id, user: request.user._id });
   if (!session) throw new ApiError(404, 'Speaking conversation could not be found.');
@@ -44,7 +39,7 @@ export function listSpeakingTopics(_request, response) {
 
 export async function listSpeakingSessions(request, response) {
   const sessions = await SpeakingSession.find({ user: request.user._id })
-    .sort({ updatedAt: -1 }).limit(30).select('_id topic pendingCorrection updatedAt').lean();
+    .sort({ updatedAt: -1 }).select('_id topic title pendingCorrection updatedAt').lean();
   response.json({ data: sessions.map((session) => serializeSession(session)) });
 }
 
@@ -66,7 +61,7 @@ export async function getSpeakingToken(request, response) {
   response.json({ data: {
     ...credential,
     instructions: buildSpeakingInstructions({ pendingCorrection: session.pendingCorrection, recentTurns: session.turns }),
-    openingLine: OPENING_QUESTIONS[Math.floor(Math.random() * OPENING_QUESTIONS.length)],
+    openingLine: OPENING_LINE,
   } });
 }
 

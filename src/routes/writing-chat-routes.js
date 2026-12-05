@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { askWritingSelection, createWritingSession, explainWritingSelection, getWritingSession, listWritingSessions, listWritingTopics, sendWritingMessage } from '../controllers/writing-chat-controller.js';
+import { askWritingSelection, createWritingSession, explainWritingSelection, getWritingSession, listWritingSessions, listWritingTopics, sendWritingMessage, writingHistory } from '../controllers/writing-chat-controller.js';
 import { requireFeature } from '../middleware/require-feature.js';
 import { validateBody } from '../middleware/validate-body.js';
-import { writingMessageSchema, writingSelectionQuestionSchema, writingSelectionSchema, writingSessionSchema } from '../schemas/request-schemas.js';
+import { conversationTitleSchema, writingMessageSchema, writingSelectionQuestionSchema, writingSelectionSchema, writingSessionSchema } from '../schemas/request-schemas.js';
 import { asyncHandler } from '../utils/async-handler.js';
 
 const router = Router();
@@ -26,8 +26,12 @@ router.use(requireFeature('writingTutor'));
 router.get('/topics', listWritingTopics);
 router.route('/sessions')
   .get(asyncHandler(listWritingSessions))
-  .post(validateBody(writingSessionSchema), asyncHandler(createWritingSession));
-router.get('/sessions/:id', asyncHandler(getWritingSession));
+  .post(validateBody(writingSessionSchema), asyncHandler(createWritingSession))
+  .delete(asyncHandler(writingHistory.clear));
+router.route('/sessions/:id')
+  .get(asyncHandler(getWritingSession))
+  .patch(validateBody(conversationTitleSchema), asyncHandler(writingHistory.rename))
+  .delete(asyncHandler(writingHistory.remove));
 router.post('/sessions/:id/messages', messageLimit, validateBody(writingMessageSchema), asyncHandler(sendWritingMessage));
 router.post('/sessions/:id/explain', selectionLimit, validateBody(writingSelectionSchema), asyncHandler(explainWritingSelection));
 router.post('/sessions/:id/ask-selection', messageLimit, validateBody(writingSelectionQuestionSchema), asyncHandler(askWritingSelection));
