@@ -42,6 +42,7 @@ test('issues two independently constrained tokens for an owned session', async (
     assert.equal(uses, 1);
     assert.equal(setup.model, 'models/mock-live-translate');
     assert.deepEqual(setup.inputAudioTranscription.languageCodes, ['vi', 'en']);
+    assert.equal(setup.realtimeInputConfig.activityHandling, 'NO_INTERRUPTION');
     const translation = setup.generationConfig.translationConfig;
     assert.equal(translation.echoTargetLanguage, false);
     const targetName = { vi: 'Vietnamese', en: 'English' }[translation.targetLanguageCode];

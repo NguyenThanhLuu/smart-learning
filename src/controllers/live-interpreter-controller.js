@@ -51,6 +51,7 @@ function translationSetup(targetLanguageCode, languages) {
     }] },
     inputAudioTranscription: { languageCodes: languages },
     outputAudioTranscription: {},
+    realtimeInputConfig: { activityHandling: 'NO_INTERRUPTION' },
     generationConfig: {
       responseModalities: ['AUDIO'],
       translationConfig: { targetLanguageCode, echoTargetLanguage: false },
