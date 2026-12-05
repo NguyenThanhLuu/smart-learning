@@ -49,6 +49,8 @@ test('issues two independently constrained tokens for an owned session', async (
     const instructions = setup.systemInstruction.parts[0].text;
     assert.ok(instructions.includes(`entirely in ${targetName}`));
     assert.match(instructions, /names, numbers, dates, units, negation, uncertainty/u);
+    assert.match(instructions, /speaker's order/u);
+    assert.match(instructions, /Never echo the source sentence/u);
     return Response.json({ name: `temp-${translation.targetLanguageCode}` });
   });
   const response = { set(name, value) { assert.deepEqual([name, value], ['Cache-Control', 'no-store']); }, json(payload) { this.payload = payload; } };

@@ -47,7 +47,7 @@ function translationSetup(targetLanguageCode, languages) {
   return {
     model: `models/${model}`,
     systemInstruction: { parts: [{
-      text: `Interpret into concise, natural ${language}. Translate short phrases once their meaning is clear. Preserve every substantive detail, especially names, numbers, dates, units, negation, uncertainty, and the speaker's intent. Render mixed-language phrases entirely in ${language}, preserving proper names. Speak only the translation.`,
+      text: `Interpret into concise, natural ${language}. Translate one utterance once, in the speaker's order, after its meaning is clear. Preserve every substantive detail, especially names, numbers, dates, units, negation, uncertainty, and the speaker's intent. Render mixed-language phrases entirely in ${language}, preserving proper names. Never echo the source sentence or add a second version of the same utterance. Speak only the translation.`,
     }] },
     inputAudioTranscription: { languageCodes: languages },
     outputAudioTranscription: {},
