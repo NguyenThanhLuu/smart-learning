@@ -41,11 +41,15 @@ export async function getInterpreterSession(request, response) {
   response.json({ data: { ...serialize(session), segments: session.segments } });
 }
 
-export function translationSetup(targetLanguageCode) {
+function translationSetup(targetLanguageCode, languages) {
   const model = process.env.GEMINI_LIVE_TRANSLATE_MODEL?.trim() || DEFAULT_TRANSLATE_MODEL;
+  const language = INTERPRETER_LANGUAGES.find(({ code }) => code === targetLanguageCode)?.label || targetLanguageCode;
   return {
     model: `models/${model}`,
-    inputAudioTranscription: {},
+    systemInstruction: { parts: [{
+      text: `Interpret into concise, natural ${language}. Translate short phrases once their meaning is clear. Preserve every substantive detail, especially names, numbers, dates, units, negation, uncertainty, and the speaker's intent. Render mixed-language phrases entirely in ${language}, preserving proper names. Speak only the translation.`,
+    }] },
+    inputAudioTranscription: { languageCodes: languages },
     outputAudioTranscription: {},
     generationConfig: {
       responseModalities: ['AUDIO'],
@@ -58,7 +62,7 @@ export function translationSetup(targetLanguageCode) {
 export async function getInterpreterTokens(request, response) {
   const session = await findSession(request, 'languages');
   const channels = await Promise.all(session.languages.map(async (targetLanguage) => {
-    const setup = translationSetup(targetLanguage);
+    const setup = translationSetup(targetLanguage, session.languages);
     const { token } = await createGeminiLiveToken(setup, 'Live Interpreter');
     return { targetLanguage, token, setup };
   }));

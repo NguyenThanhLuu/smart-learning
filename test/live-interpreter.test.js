@@ -41,8 +41,13 @@ test('issues two independently constrained tokens for an owned session', async (
     const { uses, bidiGenerateContentSetup: setup } = JSON.parse(options.body);
     assert.equal(uses, 1);
     assert.equal(setup.model, 'models/mock-live-translate');
+    assert.deepEqual(setup.inputAudioTranscription.languageCodes, ['vi', 'en']);
     const translation = setup.generationConfig.translationConfig;
     assert.equal(translation.echoTargetLanguage, false);
+    const targetName = { vi: 'Vietnamese', en: 'English' }[translation.targetLanguageCode];
+    const instructions = setup.systemInstruction.parts[0].text;
+    assert.ok(instructions.includes(`entirely in ${targetName}`));
+    assert.match(instructions, /names, numbers, dates, units, negation, uncertainty/u);
     return Response.json({ name: `temp-${translation.targetLanguageCode}` });
   });
   const response = { set(name, value) { assert.deepEqual([name, value], ['Cache-Control', 'no-store']); }, json(payload) { this.payload = payload; } };
