@@ -46,11 +46,15 @@ test('issues two independently constrained tokens for an owned session', async (
     const translation = setup.generationConfig.translationConfig;
     assert.equal(translation.echoTargetLanguage, false);
     const targetName = { vi: 'Vietnamese', en: 'English' }[translation.targetLanguageCode];
+    const sourceName = targetName === 'Vietnamese' ? 'English' : 'Vietnamese';
     const instructions = setup.systemInstruction.parts[0].text;
+    assert.ok(instructions.includes(`The speaker speaks ${sourceName}.`));
     assert.ok(instructions.includes(`entirely in ${targetName}`));
+    assert.match(instructions, /Wait for enough context to resolve each clause/u);
+    assert.match(instructions, /native .* speaker would/u);
     assert.match(instructions, /names, numbers, dates, units, negation, uncertainty/u);
-    assert.match(instructions, /speaker's order/u);
-    assert.match(instructions, /Never echo the source sentence/u);
+    assert.match(instructions, /speaker's sentence order/u);
+    assert.match(instructions, /Do not repeat the source language/u);
     return Response.json({ name: `temp-${translation.targetLanguageCode}` });
   });
   const response = { set(name, value) { assert.deepEqual([name, value], ['Cache-Control', 'no-store']); }, json(payload) { this.payload = payload; } };

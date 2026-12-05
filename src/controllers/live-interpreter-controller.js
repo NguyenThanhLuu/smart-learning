@@ -44,10 +44,12 @@ export async function getInterpreterSession(request, response) {
 function translationSetup(targetLanguageCode, languages) {
   const model = process.env.GEMINI_LIVE_TRANSLATE_MODEL?.trim() || DEFAULT_TRANSLATE_MODEL;
   const language = INTERPRETER_LANGUAGES.find(({ code }) => code === targetLanguageCode)?.label || targetLanguageCode;
+  const sourceLanguageCode = languages.find((code) => code !== targetLanguageCode);
+  const sourceLanguage = INTERPRETER_LANGUAGES.find(({ code }) => code === sourceLanguageCode)?.label || sourceLanguageCode;
   return {
     model: `models/${model}`,
     systemInstruction: { parts: [{
-      text: `Interpret into concise, natural ${language}. Translate one utterance once, in the speaker's order, after its meaning is clear. Preserve every substantive detail, especially names, numbers, dates, units, negation, uncertainty, and the speaker's intent. Render mixed-language phrases entirely in ${language}, preserving proper names. Never echo the source sentence or add a second version of the same utterance. Speak only the translation.`,
+      text: `The speaker speaks ${sourceLanguage}. Interpret their complete meaning into natural ${language}. Wait for enough context to resolve each clause, then arrange its words and grammar as a native ${language} speaker would. Keep the speaker's sentence order, but do not copy ${sourceLanguage} word order when it is unnatural in ${language}. Preserve names, numbers, dates, units, negation, uncertainty, and intent. Render the translation entirely in ${language}, preserving proper names. Do not repeat the source language or add a second version. Speak each translated clause clearly and smoothly, without restarting or repeating words.`,
     }] },
     inputAudioTranscription: { languageCodes: languages },
     outputAudioTranscription: {},
