@@ -45,6 +45,7 @@ export function serializeVocabulary(vocabulary) {
     meaning: value.meaning,
     timesReviewed: value.timesReviewed,
     reviewDate: value.reviewDate,
+    lastReviewedAt: asIsoDate(value.lastReviewedAt),
     userId: asId(value.user),
     created_at: asIsoDate(value.createdAt),
     updated_at: asIsoDate(value.updatedAt),

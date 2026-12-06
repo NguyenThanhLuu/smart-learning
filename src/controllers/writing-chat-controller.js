@@ -107,6 +107,7 @@ function serializeSession(session, includeMessages = false) {
   return {
     id: session._id.toString(),
     topic: session.topic,
+    subject: session.subject || '',
     title: session.title || '',
     updatedAt: session.updatedAt,
     ...(includeMessages ? { messages: session.messages.map(serializeMessage) } : {}),
@@ -121,17 +122,21 @@ export function listWritingTopics(_request, response) {
 
 export async function listWritingSessions(request, response) {
   const sessions = await WritingSession.find({ user: request.user._id, topic: { $ne: 'language-questions' } })
-    .sort({ updatedAt: -1 }).select('_id topic title updatedAt').lean();
+    .sort({ updatedAt: -1 }).select('_id topic subject title updatedAt').lean();
   response.json({ data: sessions.map((session) => serializeSession(session)) });
 }
 
 export async function createWritingSession(request, response) {
-  const topic = getWritingTopic(request.body.topic);
+  const subject = request.body.subject?.trim().replace(/\s+/gu, ' ') || '';
+  const topic = getWritingTopic(subject ? 'open' : request.body.topic);
   if (!topic) throw new ApiError(400, 'Choose a valid writing topic.');
   const session = await WritingSession.create({
     user: request.user._id,
     topic: topic.id,
-    messages: [{ role: 'assistant', text: topic.starter }],
+    ...(subject ? { subject, title: subject } : {}),
+    messages: [{ role: 'assistant', text: subject
+      ? `Let's write about ${subject}. Write a few sentences about it, and I'll help you improve them.`
+      : topic.starter }],
   });
   response.status(201).json({ data: serializeSession(session, true) });
 }
@@ -146,7 +151,8 @@ export async function sendWritingMessage(request, response) {
   const language = getNativeLanguage(request);
   const session = await WritingSession.findOne({ _id: request.params.id, user: request.user._id });
   if (!session) throw new ApiError(404, 'Conversation could not be found.');
-  const topic = getWritingTopic(session.topic);
+  const selectedTopic = getWritingTopic(session.topic);
+  const topic = selectedTopic && { ...selectedTopic, title: JSON.stringify(session.subject || selectedTopic.title) };
   if (!topic) throw new ApiError(400, 'The conversation topic is invalid.');
   const text = request.body.text.trim();
   const lastTutorMessage = [...session.messages].reverse().find((message) => message.role === 'assistant');

@@ -31,6 +31,7 @@ const vocabularySchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    lastReviewedAt: { type: Date, default: null },
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

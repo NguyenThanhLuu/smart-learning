@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { updateVocabulary } from '../src/controllers/vocabulary-controller.js';
+import { Vocabulary } from '../src/models/Vocabulary.js';
 
 import {
   createVocabularySchema,
@@ -46,4 +48,16 @@ test('rejects incomplete vocabulary text edits', () => {
   });
 
   assert.equal(result.success, false);
+});
+
+test('records when a vocabulary card is reviewed for the daily game', async (context) => {
+  context.mock.method(Vocabulary, 'findOneAndUpdate', async (_filter, updates) => {
+    assert.ok(updates.lastReviewedAt instanceof Date);
+    return { _id: 'word-id', user: 'learner-id', name: 'hello', meaning: 'xin chào',
+      pronounce: 'həˈloʊ', ...updates };
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  await updateVocabulary({ user: { _id: 'learner-id' }, params: { id: 'word-id' },
+    body: { reviewDate: '2026-12-07 00:00:00', timesReviewed: 1 } }, response);
+  assert.equal(typeof response.payload.data.lastReviewedAt, 'string');
 });

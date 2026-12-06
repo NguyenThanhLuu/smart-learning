@@ -52,6 +52,7 @@ export async function updateVocabulary(request, response) {
     : {
         reviewDate: request.body.reviewDate,
         timesReviewed: request.body.timesReviewed,
+        lastReviewedAt: new Date(),
       };
 
   const vocabulary = await Vocabulary.findOneAndUpdate(

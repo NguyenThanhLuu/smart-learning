@@ -18,6 +18,7 @@ const messageSchema = new mongoose.Schema({
 const writingSessionSchema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   topic: { type: String, required: true },
+  subject: { type: String, default: '', trim: true, maxlength: 120 },
   title: { type: String, default: '', trim: true, maxlength: 120 },
   revision: { type: Number, default: 0 },
   messages: { type: [messageSchema], default: [] },

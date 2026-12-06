@@ -89,7 +89,10 @@ export const vocabularySuggestionSchema = z.object({
 });
 
 export const writingSessionSchema = z.object({
-  topic: z.string().trim().min(1).max(40),
+  topic: z.string().trim().min(1).max(40).optional(),
+  subject: z.string().trim().min(3, 'Describe what you want to write about.').max(120).optional(),
+}).refine((value) => Boolean(value.topic) !== Boolean(value.subject), {
+  message: 'Choose a topic or enter a writing subject.',
 });
 
 export const speakingSessionSchema = z.object({

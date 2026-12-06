@@ -1,9 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { explainWritingSelection, sendWritingMessage } from '../src/controllers/writing-chat-controller.js';
+import { createWritingSession, explainWritingSelection, sendWritingMessage } from '../src/controllers/writing-chat-controller.js';
 import { requireRole } from '../src/middleware/require-role.js';
 import { WritingSession } from '../src/models/WritingSession.js';
+import { writingSessionSchema } from '../src/schemas/request-schemas.js';
+
+test('starts a writing conversation from the learner subject and keeps legacy topics valid', async (context) => {
+  assert.equal(writingSessionSchema.safeParse({ subject: 'My weekend trip' }).success, true);
+  assert.equal(writingSessionSchema.safeParse({ topic: 'travel' }).success, true);
+  assert.equal(writingSessionSchema.safeParse({ subject: '' }).success, false);
+  context.mock.method(WritingSession, 'create', async (value) => ({
+    ...value, _id: 'writing-id', updatedAt: new Date('2026-12-06T00:00:00.000Z'),
+  }));
+  const response = { status(code) { assert.equal(code, 201); return this; }, json(payload) { this.payload = payload; } };
+  await createWritingSession({ user: { _id: 'learner-id' }, body: { subject: 'My weekend trip' } }, response);
+  assert.equal(response.payload.data.topic, 'open');
+  assert.equal(response.payload.data.subject, 'My weekend trip');
+  assert.equal(response.payload.data.title, 'My weekend trip');
+  assert.match(response.payload.data.messages[0].text, /My weekend trip/u);
+});
 
 test('daily lesson recap uses all owned sessions and keeps an unfinished revision pending', async (context) => {
   const now = new Date();
@@ -61,7 +77,7 @@ test('writing tutor gives a correction and saves both turns for the owner', asyn
     else process.env.GEMINI_API_KEY = previousKey;
   });
   const session = {
-    _id: { toString: () => 'session-id' }, user: 'admin-id', topic: 'travel', revision: 2,
+    _id: { toString: () => 'session-id' }, user: 'admin-id', topic: 'travel', subject: 'Weekend trip', revision: 2,
     messages: [{ role: 'assistant', text: 'Where would you travel?' }],
   };
   context.mock.method(WritingSession, 'findOne', async (filter) => {
@@ -71,6 +87,7 @@ test('writing tutor gives a correction and saves both turns for the owner', asyn
   context.mock.method(globalThis, 'fetch', async (_url, options) => {
     const prompt = JSON.parse(options.body).contents[0].parts[0].text;
     assert.match(prompt, /travel/i);
+    assert.match(prompt, /Topic: "Weekend trip"/u);
     assert.match(prompt, /i go to japan yesterday/);
     assert.match(prompt, /Report EVERY distinct error/);
     return {
