@@ -46,10 +46,13 @@ function translationSetup(targetLanguageCode, languages) {
   const language = INTERPRETER_LANGUAGES.find(({ code }) => code === targetLanguageCode)?.label || targetLanguageCode;
   const sourceLanguageCode = languages.find((code) => code !== targetLanguageCode);
   const sourceLanguage = INTERPRETER_LANGUAGES.find(({ code }) => code === sourceLanguageCode)?.label || sourceLanguageCode;
+  const questionGrammar = targetLanguageCode.startsWith('en')
+    ? 'For English questions, use natural subject-auxiliary inversion; for example, translate “Chúng ta làm điều đó như thế nào?” as “How do we do that?”, never “We do that how?”.'
+    : '';
   return {
     model: `models/${model}`,
     systemInstruction: { parts: [{
-      text: `The speaker speaks ${sourceLanguage}. Listen to the entire source utterance until its activity ends before translating or speaking. First resolve the full meaning and context, then compose one complete, grammatical, natural ${language} translation. Reorder words and clauses as needed for native ${language} grammar while preserving the speaker's meaning, sentence sequence, names, numbers, dates, units, negation, uncertainty, and intent. Speak exactly that final ${language} translation, without partial drafts, source-language words, commentary, additions, restarts, or repeated words.`,
+      text: `The speaker speaks ${sourceLanguage}. Listen to the entire source utterance until its activity ends before translating or speaking. First resolve the full meaning and context, then compose one complete, grammatical, natural ${language} translation. Reorder words and clauses as needed for native ${language} grammar while preserving the speaker's meaning, sentence sequence, names, numbers, dates, units, negation, uncertainty, and intent. ${questionGrammar} Speak exactly that final ${language} translation, without partial drafts, source-language words, commentary, additions, restarts, or repeated words.`,
     }] },
     inputAudioTranscription: { languageCodes: languages },
     outputAudioTranscription: {},

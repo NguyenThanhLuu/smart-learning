@@ -56,6 +56,7 @@ test('issues two independently constrained tokens for an owned session', async (
     assert.match(instructions, /names, numbers, dates, units, negation, uncertainty/u);
     assert.match(instructions, /sentence sequence/u);
     assert.match(instructions, /without partial drafts, source-language words/u);
+    if (translation.targetLanguageCode === 'en') assert.match(instructions, /How do we do that\?/u);
     return Response.json({ name: `temp-${translation.targetLanguageCode}` });
   });
   const response = { set(name, value) { assert.deepEqual([name, value], ['Cache-Control', 'no-store']); }, json(payload) { this.payload = payload; } };
