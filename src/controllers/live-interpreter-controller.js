@@ -49,11 +49,11 @@ function translationSetup(targetLanguageCode, languages) {
   return {
     model: `models/${model}`,
     systemInstruction: { parts: [{
-      text: `The speaker speaks ${sourceLanguage}. Interpret their complete meaning into natural ${language}. Wait for enough context to resolve each clause, then arrange its words and grammar as a native ${language} speaker would. Keep the speaker's sentence order, but do not copy ${sourceLanguage} word order when it is unnatural in ${language}. Preserve names, numbers, dates, units, negation, uncertainty, and intent. Render the translation entirely in ${language}, preserving proper names. Do not repeat the source language or add a second version. Speak each translated clause clearly and smoothly, without restarting or repeating words.`,
+      text: `The speaker speaks ${sourceLanguage}. Listen to the entire source utterance until its activity ends before translating or speaking. First resolve the full meaning and context, then compose one complete, grammatical, natural ${language} translation. Reorder words and clauses as needed for native ${language} grammar while preserving the speaker's meaning, sentence sequence, names, numbers, dates, units, negation, uncertainty, and intent. Speak exactly that final ${language} translation, without partial drafts, source-language words, commentary, additions, restarts, or repeated words.`,
     }] },
     inputAudioTranscription: { languageCodes: languages },
     outputAudioTranscription: {},
-    realtimeInputConfig: { activityHandling: 'NO_INTERRUPTION' },
+    realtimeInputConfig: { activityHandling: 'NO_INTERRUPTION', automaticActivityDetection: { disabled: true } },
     generationConfig: {
       responseModalities: ['AUDIO'],
       translationConfig: { targetLanguageCode, echoTargetLanguage: false },
