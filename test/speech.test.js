@@ -116,7 +116,7 @@ test('quota errors skip primary retries and try the TTS fallback', async (contex
   assert.equal(response.payload.data.audio, audio);
 });
 
-test('a request routed to Flash-Lite still uses Flash TTS when needed', async (context) => {
+test('short speech starts with Flash TTS even when shared routing favors Flash-Lite', async (context) => {
   SpeechRoutingState.findOneAndUpdate.mock.mockImplementation(async () => ({ sequence: 3 }));
   const previous = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'test-key';
@@ -134,7 +134,7 @@ test('a request routed to Flash-Lite still uses Flash TTS when needed', async (c
   });
   const response = { json(payload) { this.payload = payload; } };
   await generateSpeech({ body: { text: 'Hello world.' } }, response);
-  assert.deepEqual(models, ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts']);
+  assert.deepEqual(models, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
   assert.equal(response.payload.data.audio, audio);
 });
 
@@ -154,7 +154,7 @@ test('two exhausted TTS models return a quota response without retrying either',
   assert.deepEqual(models, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
 });
 
-test('invalid audio is retried and both models failing returns one API error', async (context) => {
+test('invalid short audio tries each model once before returning an error', async (context) => {
   const previous = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'test-key';
   context.after(() => {
@@ -170,12 +170,10 @@ test('invalid audio is retried and both models failing returns one API error', a
   assert.deepEqual(models, [
     'gemini-3.8-flash-tts',
     'gemini-3.8-flash-lite-tts',
-    'gemini-3.8-flash-tts',
-    'gemini-3.8-flash-lite-tts',
   ]);
 });
 
-test('does not retry or switch models after a nontransient speech error', async (context) => {
+test('short speech tries the second model after a nontransient model error', async (context) => {
   const previous = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'test-key';
   context.after(() => {
@@ -188,7 +186,7 @@ test('does not retry or switch models after a nontransient speech error', async 
     return Response.json({ error: { status: 'INVALID_ARGUMENT' } }, { status: 400 });
   });
   await assert.rejects(generateSpeech({ body: { text: 'Hello world.' } }, {}), { statusCode: 502 });
-  assert.deepEqual(models, ['gemini-3.8-flash-tts']);
+  assert.deepEqual(models, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
 });
 
 test('full article narration requires permission and owned article text', async (context) => {

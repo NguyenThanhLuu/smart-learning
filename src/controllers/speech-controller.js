@@ -10,6 +10,7 @@ import { ApiError } from '../utils/api-error.js';
 
 const SPEECH_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const SPEECH_DEADLINE_MS = 45_000;
+const SHORT_SPEECH_ATTEMPT_MS = 7_000;
 const MIN_ATTEMPT_MS = 5_000;
 const MAX_ATTEMPT_MS = 12_000;
 const RETRY_DELAY_MS = 350;
@@ -93,15 +94,15 @@ async function requestSpeech({ key, model, text, language, signal, timeoutMs, at
   }
 }
 
-async function generateSpeechAudio(request) {
+async function generateSpeechAudio(request, { quickFallback = false } = {}) {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) throw new ApiError(503, 'AI speech is not configured.');
-  const models = await orderSpeechModels(getSpeechModels());
+  const models = quickFallback ? getSpeechModels() : await orderSpeechModels(getSpeechModels());
   const language = request.speechLanguage || request.body.language || detectSpeechLanguage(request.body.text);
-  const deadline = Date.now() + SPEECH_DEADLINE_MS;
+  const deadline = quickFallback ? Number.POSITIVE_INFINITY : Date.now() + SPEECH_DEADLINE_MS;
   const quotaBlocked = new Set();
 
-  const maxRounds = models.length === 1 ? 3 : 2;
+  const maxRounds = quickFallback ? 1 : models.length === 1 ? 3 : 2;
   for (let round = 1; round <= maxRounds; round += 1) {
     if (quotaBlocked.size === models.length) break;
     if (round > 1) {
@@ -110,23 +111,25 @@ async function generateSpeechAudio(request) {
     }
     for (const model of models) {
       if (request.signal?.aborted || quotaBlocked.has(model)) continue;
-      const timeoutMs = Math.min(MAX_ATTEMPT_MS, deadline - Date.now());
+      const timeoutMs = Math.min(quickFallback ? SHORT_SPEECH_ATTEMPT_MS : MAX_ATTEMPT_MS, deadline - Date.now());
       if (timeoutMs < MIN_ATTEMPT_MS) break;
       const result = await requestSpeech({ key, model, text: request.body.text, language, signal: request.signal, timeoutMs, attempt: round });
       if (result.audio) return result.audio;
       if (request.signal?.aborted) break;
-      if (!result.retryable) {
+      if (!result.retryable && !quickFallback) {
         throw new ApiError(502, 'AI speech is temporarily unavailable.');
       }
       if (result.status === 429) quotaBlocked.add(model);
-      await temporarilyAvoidSpeechModel(model, result.status === 429 ? QUOTA_COOLDOWN_MS : ERROR_COOLDOWN_MS);
+      if (!quickFallback) {
+        await temporarilyAvoidSpeechModel(model, result.status === 429 ? QUOTA_COOLDOWN_MS : ERROR_COOLDOWN_MS);
+      }
     }
   }
   throw new ApiError(quotaBlocked.size === models.length ? 429 : 502, 'AI speech is temporarily unavailable.');
 }
 
 export async function generateSpeech(request, response) {
-  const audio = await generateSpeechAudio(request);
+  const audio = await generateSpeechAudio(request, { quickFallback: true });
   response.json({ data: { audio, mimeType: 'audio/wav' } });
 }
 
