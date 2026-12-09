@@ -13,6 +13,8 @@ const messageSchema = new mongoose.Schema({
   needsRewrite: { type: Boolean, default: false },
   correctedAnswer: { type: String, default: '', maxlength: 2000 },
   rewriteSourceText: { type: String, default: '', maxlength: 1000 },
+  pendingQuestion: { type: String, default: '', maxlength: 1000 },
+  answerInEnglish: { type: Boolean, default: false },
 }, { _id: true, timestamps: true });
 
 const writingSessionSchema = new mongoose.Schema({
