@@ -48,7 +48,7 @@ app.get('/api/health', (_request, response) => {
   });
 });
 
-app.get('/api/cron/vocabulary-speech', (request, response, next) => {
+app.get(['/api/cron/vocabulary-speech', '/api/cron/vocabulary-speech-noon'], (request, response, next) => {
   const secret = process.env.CRON_SECRET?.trim();
   if (!secret || request.headers.authorization !== `Bearer ${secret}`) {
     response.status(401).json({ message: 'Unauthorized.' });
