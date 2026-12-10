@@ -1,6 +1,6 @@
 import { requestGeminiContent } from './gemini-request.js';
 
-export async function generateGeminiJson({ prompt, schema, signal, operation, maxOutputTokens = 500, temperature = 0.35, invalidResponseMessage = 'AI returned an invalid answer. Please try again.' }) {
+export async function generateGeminiJson({ prompt, schema, signal, operation, maxOutputTokens = 500, temperature = 0.35, invalidResponseMessage = 'AI returned an invalid answer. Please try again.', validateResult }) {
   const { result: payload } = await requestGeminiContent({
     body: {
       contents: [{ parts: [{ text: prompt }] }],
@@ -34,6 +34,7 @@ export async function generateGeminiJson({ prompt, schema, signal, operation, ma
           throw new Error('Incomplete response');
         }
       }
+      if (validateResult && !validateResult(parsed)) throw new Error('Invalid response');
       const usage = result.usageMetadata;
       if (usage) console.info('Gemini token usage', {
         operation,

@@ -419,7 +419,7 @@ test('writing tutor cannot access another user session', async (context) => {
   await assert.rejects(sendWritingMessage({ params: { id: 'other-session' }, user: { _id: 'admin-id' }, body: { text: 'Hello' } }, {}), { statusCode: 404 });
 });
 
-test('writing chat translates a selected phrase using its own conversation context', async (context) => {
+test('writing chat labels a selected word using its own conversation context', async (context) => {
   const previousKey = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'test-key';
   context.after(() => {
@@ -440,7 +440,7 @@ test('writing chat translates a selected phrase using its own conversation conte
     assert.match(prompt, /river bank/);
     assert.match(prompt, /only the selected text/);
     return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({
-      pronunciation: '/bæŋk/', meaning: 'bờ sông',
+      pronunciation: '/bæŋk/', senses: [{ partOfSpeech: 'n', meaning: 'bờ sông' }],
     }) }] } }] });
   });
   const response = { json(payload) { this.payload = payload; } };
@@ -448,7 +448,7 @@ test('writing chat translates a selected phrase using its own conversation conte
     params: { id: 'session-id' }, user: { _id: 'user-id' },
     body: { messageId: 'second', text: 'bank' }, headers: { 'x-native-language': 'vi' },
   }, response);
-  assert.deepEqual(response.payload.data, { text: 'bank', pronounce: 'bæŋk', meaning: 'bờ sông' });
+  assert.deepEqual(response.payload.data, { text: 'bank', pronounce: 'bæŋk', meaning: '(n) bờ sông' });
 });
 
 test('writing chat rejects text outside the owned message before calling AI', async (context) => {

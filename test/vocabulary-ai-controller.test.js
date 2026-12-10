@@ -26,6 +26,30 @@ test('suggests American IPA and Vietnamese meaning for a phrase', async (context
   assert.deepEqual(response.payload.data, { pronounce: 'lɑts əv ˈkwɛstʃənz', meaning: 'nhiều câu hỏi' });
 });
 
+test('adds part-of-speech labels to the suggested meaning of a single word', async (context) => {
+  context.mock.method(Vocabulary, 'exists', async () => null);
+  const previousKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  context.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  });
+  context.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const body = JSON.parse(options.body);
+    assert.deepEqual(body.generationConfig.responseSchema.required, ['pronunciation', 'senses']);
+    return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({
+      pronunciation: '/rʌn/',
+      senses: [
+        { partOfSpeech: 'v', meaning: 'chạy' },
+        { partOfSpeech: 'n', meaning: 'cuộc chạy' },
+      ],
+    }) }] } }] });
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  await suggestVocabulary({ body: { name: 'run' }, user: { _id: 'user-id' } }, response);
+  assert.deepEqual(response.payload.data, { pronounce: 'rʌn', meaning: '(v) chạy, (n) cuộc chạy' });
+});
+
 test('does not accept an incomplete AI vocabulary suggestion', async (context) => {
   context.mock.method(Vocabulary, 'exists', async () => null);
   const previousKey = process.env.GEMINI_API_KEY;

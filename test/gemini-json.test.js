@@ -147,3 +147,23 @@ test('uses the other model after incomplete JSON', async (context) => {
   assert.deepEqual(await generateGeminiJson({ prompt: 'hello', schema, operation: 'vocabulary_suggestion' }), { meaning: 'hello' });
   assert.equal(calls, 2);
 });
+
+test('uses the other model when required vocabulary senses are empty', async (context) => {
+  configureKey(context);
+  context.mock.method(console, 'warn', () => {});
+  context.mock.method(console, 'info', () => {});
+  let calls = 0;
+  context.mock.method(globalThis, 'fetch', async () => {
+    calls += 1;
+    return { ok: true, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{
+      text: JSON.stringify({ senses: calls === 1 ? [] : [{ partOfSpeech: 'n', meaning: 'từ' }] }),
+    }] } }] }) };
+  });
+  const sensesSchema = { type: 'OBJECT', properties: { senses: { type: 'ARRAY' } }, required: ['senses'] };
+  const result = await generateGeminiJson({
+    prompt: 'word', schema: sensesSchema, operation: 'vocabulary_suggestion',
+    validateResult: (value) => value.senses.length > 0,
+  });
+  assert.equal(calls, 2);
+  assert.deepEqual(result.senses, [{ partOfSpeech: 'n', meaning: 'từ' }]);
+});

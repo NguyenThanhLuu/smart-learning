@@ -28,7 +28,9 @@ test('explains a selection using article context and returns vocabulary fields',
     assert.match(prompt, /General American English IPA/);
     return {
       ok: true,
-      json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({ pronunciation: '/lɑts/', meaning: 'rất nhiều' }) }] } }] }),
+      json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({
+        pronunciation: '/lɑts/', senses: [{ partOfSpeech: 'n', meaning: 'số lượng lớn' }],
+      }) }] } }] }),
     };
   });
   const response = { json(payload) { this.payload = payload; } };
@@ -36,8 +38,28 @@ test('explains a selection using article context and returns vocabulary fields',
   assert.deepEqual(response.payload.data, {
     text: 'lots',
     pronounce: 'lɑts',
-    meaning: 'rất nhiều',
+    meaning: '(n) số lượng lớn',
   });
+});
+
+test('keeps a selected phrase meaning free of part-of-speech labels', async (context) => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  context.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  });
+  context.mock.method(Article, 'findOne', async () => article);
+  context.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const body = JSON.parse(options.body);
+    assert.deepEqual(body.generationConfig.responseSchema.required, ['pronunciation', 'meaning']);
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({
+      pronunciation: '/lɑts əv ˈkwɛstʃənz/', meaning: 'nhiều câu hỏi',
+    }) }] } }] });
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  await explainSelection({ ...request, body: { text: 'lots of questions', segment: request.body.segment } }, response);
+  assert.equal(response.payload.data.meaning, 'nhiều câu hỏi');
 });
 
 test('rejects text outside the owned article before calling Gemini', async (context) => {

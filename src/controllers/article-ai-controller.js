@@ -7,6 +7,7 @@ import { getTranslationChunks } from '../utils/article-translation.js';
 import { requestGeminiContent } from '../utils/gemini-request.js';
 import { getNativeLanguage } from '../utils/native-language.js';
 import { answerSelectionQuestion } from '../utils/answer-selection-question.js';
+import { formatVocabularyMeaning, getVocabularyMeaningInstruction, getVocabularyMeaningSchema } from '../utils/vocabulary-meaning.js';
 
 function logGeminiUsage(operation, usage, model) {
   if (!usage || !Number.isFinite(usage.totalTokenCount)) return;
@@ -50,14 +51,14 @@ export async function askArticleSelection(request, response) {
   response.json({ data: { reply } });
 }
 
-async function requestGemini(prompt, stream, signal, operation, plainText = false, parseResponse, invalidResponseMessage) {
+async function requestGemini(prompt, stream, signal, operation, plainText = false, parseResponse, invalidResponseMessage, responseSchema) {
   return requestGeminiContent({
     body: {
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: stream || plainText ? { temperature: 0.2 } : {
         temperature: 0.2,
         responseMimeType: 'application/json',
-        responseSchema: {
+        responseSchema: responseSchema || {
           type: 'OBJECT',
           properties: {
             pronunciation: { type: 'STRING' },
@@ -179,18 +180,18 @@ export async function translateArticleChunk(request, response) {
 export async function explainSelection(request, response) {
   const { text, context } = await getContext(request);
   const language = getNativeLanguage(request);
-  const prompt = `You help a ${language.name} learner understand English in context. Selected English: ${JSON.stringify(text)}. Article context: ${JSON.stringify(context)}. Return a JSON object with pronunciation and meaning. meaning is natural ${language.name}, accurate to this context. pronunciation is a broad General American English IPA transcription of the selected word or entire phrase. Use IPA symbols, primary stress where appropriate, and pronounce grammatical endings such as final /s/ and /z/. For example, lots is /lɑts/ and hello my name is /həˈloʊ maɪ neɪm/. Return the IPA transcription without surrounding slashes, phonetic respelling, labels, or explanations.`;
+  const prompt = `You help a ${language.name} learner understand English in context. Selected English: ${JSON.stringify(text)}. Article context: ${JSON.stringify(context)}. Return a JSON object. ${getVocabularyMeaningInstruction(text, language.name, true)} Use the article context to choose accurate meanings of the selected text only. pronunciation is a broad General American English IPA transcription of the selected word or entire phrase. Use IPA symbols, primary stress where appropriate, and pronounce grammatical endings such as final /s/ and /z/. For example, lots is /lɑts/ and hello my name is /həˈloʊ maɪ neɪm/. Return the IPA transcription without surrounding slashes, phonetic respelling, labels, or explanations.`;
   const { result } = await requestGemini(prompt, false, request.signal, 'selection', false,
     async (upstream, model) => {
       const payload = await upstream.json();
       logGeminiUsage('selection', payload.usageMetadata, model);
       const value = JSON.parse(payload.candidates?.[0]?.content?.parts?.filter((part) => !part.thought).map((part) => part.text || '').join('') || '');
-      if (typeof value.pronunciation !== 'string' || typeof value.meaning !== 'string'
-        || !value.pronunciation.trim() || !value.meaning.trim()) {
+      const meaning = formatVocabularyMeaning(text, value);
+      if (typeof value.pronunciation !== 'string' || !value.pronunciation.trim() || !meaning) {
         throw new ApiError(502, 'AI returned an incomplete translation.');
       }
-      return value;
-    }, 'AI returned an invalid translation.');
+      return { ...value, meaning };
+    }, 'AI returned an invalid translation.', getVocabularyMeaningSchema(text));
   response.json({ data: {
     text,
     pronounce: result.pronunciation.trim().replace(/^\/+|\/+$/gu, '').replace(/\s*\/\s*/gu, ' ').replace(/\s+/gu, ' ').trim(),

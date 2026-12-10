@@ -5,16 +5,8 @@ import { getWritingTopic, WRITING_TOPICS } from '../utils/writing-topics.js';
 import { getNativeLanguage } from '../utils/native-language.js';
 import { answerSelectionQuestion } from '../utils/answer-selection-question.js';
 import { buildDailyWritingSummary, getWritingDayBounds, isDailyWritingSummaryRequest } from '../utils/daily-writing-summary.js';
+import { formatVocabularyMeaning, getVocabularyMeaningInstruction, getVocabularyMeaningSchema } from '../utils/vocabulary-meaning.js';
 import { conversationHistory } from './conversation-history.js';
-
-const selectionSchema = {
-  type: 'OBJECT',
-  properties: {
-    pronunciation: { type: 'STRING' },
-    meaning: { type: 'STRING' },
-  },
-  required: ['pronunciation', 'meaning'],
-};
 
 async function getWritingSelectionContext(request) {
   const session = await WritingSession.findOne({ _id: request.params.id, user: request.user._id });
@@ -50,19 +42,21 @@ export async function explainWritingSelection(request, response) {
   const language = getNativeLanguage(request);
   const result = await generateGeminiJson({
     operation: 'writing_selection',
-    prompt: `Help a ${language.name} learner understand the selected English in this writing tutor conversation. Selected English: ${JSON.stringify(text)}. Nearby chat context, used only to choose the correct meaning: ${JSON.stringify(context)}. Return pronunciation as a broad General American English IPA transcription of only the selected word or phrase, without surrounding slashes. Return meaning as a natural ${language.name} translation of only the selected text, accurate to the conversation. Do not translate or summarize the surrounding messages. Include grammatical endings in IPA, such as final /s/ or /z/.`,
-    schema: selectionSchema,
+    prompt: `Help a ${language.name} learner understand the selected English in this writing tutor conversation. Selected English: ${JSON.stringify(text)}. Nearby chat context, used only to choose the correct meaning: ${JSON.stringify(context)}. Return pronunciation as a broad General American English IPA transcription of only the selected word or phrase, without surrounding slashes. ${getVocabularyMeaningInstruction(text, language.name, true)} Translate only the selected text, accurately to the conversation; do not translate or summarize surrounding messages. Include grammatical endings in IPA, such as final /s/ or /z/.`,
+    schema: getVocabularyMeaningSchema(text),
     maxOutputTokens: 600,
+    validateResult: (value) => Boolean(value.pronunciation?.trim() && formatVocabularyMeaning(text, value)),
     temperature: 0.2,
     signal: request.signal,
   });
-  if (typeof result.pronunciation !== 'string' || typeof result.meaning !== 'string' || !result.pronunciation.trim() || !result.meaning.trim()) {
+  const meaning = formatVocabularyMeaning(text, result);
+  if (typeof result.pronunciation !== 'string' || !result.pronunciation.trim() || !meaning) {
     throw new ApiError(502, 'The tutor could not translate this selection. Please try again.');
   }
   response.json({ data: {
     text,
     pronounce: result.pronunciation.trim().replace(/^\/+|\/+$/gu, '').replace(/\s*\/\s*/gu, ' ').replace(/\s+/gu, ' ').trim(),
-    meaning: result.meaning.trim(),
+    meaning,
   } });
 }
 
