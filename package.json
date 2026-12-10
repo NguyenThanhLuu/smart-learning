@@ -11,6 +11,7 @@
     "start": "node src/server.js",
     "seed:user": "node scripts/seed-user.js",
     "import:data": "node scripts/import-data.js",
+    "backfill:speech": "node scripts/backfill-vocabulary-speech.js",
     "test": "node --test"
   },
   "dependencies": {

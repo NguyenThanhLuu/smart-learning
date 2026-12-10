@@ -6,7 +6,9 @@ import {
   createVocabulary,
   deleteVocabulary,
   findVocabularyByName,
+  getVocabularySpeech,
   listVocabulary,
+  prepareVocabularySpeech,
   updateVocabulary,
 } from '../controllers/vocabulary-controller.js';
 import { asyncHandler } from '../utils/async-handler.js';
@@ -32,6 +34,7 @@ router
   .post(validateBody(createVocabularySchema), asyncHandler(createVocabulary));
 router.get('/search', asyncHandler(findVocabularyByName));
 router.post('/suggest', suggestionLimit, validateBody(vocabularySuggestionSchema), asyncHandler(suggestVocabulary));
+router.route('/:id/speech').get(asyncHandler(getVocabularySpeech)).post(asyncHandler(prepareVocabularySpeech));
 router
   .route('/:id')
   .patch(validateBody(updateVocabularySchema), asyncHandler(updateVocabulary))

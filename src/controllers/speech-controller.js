@@ -133,6 +133,10 @@ export async function generateSpeech(request, response) {
   response.json({ data: { audio, mimeType: 'audio/wav' } });
 }
 
+export function generateShortSpeechAudio(text) {
+  return generateSpeechAudio({ body: { text }, speechLanguage: 'en-US' }, { quickFallback: true });
+}
+
 export async function generateArticleSpeech(request, response) {
   const article = await Article.findOne({ _id: request.params.id, user: request.user._id });
   if (!article) throw new ApiError(404, 'Article could not be loaded.');

@@ -13,6 +13,7 @@ import userRoutes from './routes/user-routes.js';
 import vocabularyRoutes from './routes/vocabulary-routes.js';
 import writingChatRoutes from './routes/writing-chat-routes.js';
 import speechRoutes from './routes/speech-routes.js';
+import { backfillVocabularySpeech } from './utils/vocabulary-speech.js';
 import speakingChatRoutes from './routes/speaking-chat-routes.js';
 import liveInterpreterRoutes from './routes/live-interpreter-routes.js';
 
@@ -45,6 +46,20 @@ app.get('/api/health', (_request, response) => {
         mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
     },
   });
+});
+
+app.get('/api/cron/vocabulary-speech', (request, response, next) => {
+  const secret = process.env.CRON_SECRET?.trim();
+  if (!secret || request.headers.authorization !== `Bearer ${secret}`) {
+    response.status(401).json({ message: 'Unauthorized.' });
+    return;
+  }
+  next();
+}, ensureDatabase, async (request, response, next) => {
+  try {
+    const result = await backfillVocabularySpeech();
+    response.json({ data: result });
+  } catch (error) { next(error); }
 });
 
 app.use('/api/auth', ensureDatabase, authRoutes);

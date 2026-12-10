@@ -54,6 +54,14 @@ Backend dùng `GEMINI_MODEL` làm model chính (`gemini-3.1-flash-lite` mặc đ
 
 Endpoint `POST /api/articles/youtube-transcript` giữ nguyên hợp đồng với frontend: nhận `{ "url": "..." }`, trả `{ "data": { "title": "...", "content": "..." } }`. Backend gọi Supadata với `lang=en` và `mode=native` để lấy phụ đề tiếng Anh có sẵn cùng timestamp, sau đó gọi API metadata để lấy title. Mỗi lần thành công thường dùng 2 credits (1 phụ đề, 1 metadata). Nếu video không có phụ đề tiếng Anh, API trả `422`; backend không tự tạo phụ đề AI để tránh phát sinh credits theo thời lượng video. Nếu metadata lỗi, title tạm là `YouTube video <id>` để người dùng chỉnh trước khi lưu.
 
+## Âm AI cho từ vựng
+
+Sau khi lưu hoặc sửa từ, backend tạo một công việc phát âm trong MongoDB. Frontend yêu cầu tạo âm ở nền, còn `GET /api/vocabulary/:id/speech` chỉ trả âm AI đã lưu; khi chưa có âm thì trả `204` để trình duyệt phát giọng thiết bị. Công việc thất bại được thử lại với thời gian chờ tăng dần. Âm của từ bị xóa được xóa khỏi MongoDB.
+
+Vercel Cron gọi `GET /api/cron/vocabulary-speech` hằng ngày để thêm công việc cho các từ cũ và xử lý công việc còn thiếu của mọi người dùng. Mỗi lần gọi xử lý tối đa 100 từ hoặc dừng trước 210 giây, tùy điều kiện nào đến trước; nếu AI báo hết hạn mức thì dừng sớm. Đặt `CRON_SECRET` là một chuỗi ngẫu nhiên dài trong Environment Variables của backend trên Vercel; Vercel sẽ gửi chuỗi đó dưới dạng Bearer token. Cron không hoạt động cho tới khi biến này được cấu hình và backend được deploy lại. Cần bật Fluid Compute để thời lượng chạy của Vercel Function phù hợp với lượt xử lý dài này.
+
+Để xử lý toàn bộ từ cũ ngay khi triển khai, chạy `npm run backfill:speech` trong môi trường có `MONGODB_URI` và `GEMINI_API_KEY`. Script chạy nhiều lô liên tiếp, mặc định 100 từ mỗi lô; có thể đặt `VOCABULARY_SPEECH_BATCH_SIZE` từ 1 đến 100. Script dừng khi hết công việc đến hạn hoặc AI báo hết hạn mức. Công việc chưa hoàn thành vẫn nằm trong MongoDB cho cron hoặc lượt chạy sau.
+
 ## Import dữ liệu cũ
 
 Đặt `users.json`, `articles.json`, `vocabulary.json` vào `data/import` rồi chạy:
