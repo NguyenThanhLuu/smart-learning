@@ -38,9 +38,15 @@ export async function getCurrentUser(request, response) {
   response.json({ data: serializeUser(request.user) });
 }
 
+export async function updateLearningPreferences(request, response) {
+  request.user.learningPreferences = request.body;
+  await request.user.save();
+  response.json({ data: serializeUser(request.user) });
+}
+
 export async function listUserAccounts(_request, response) {
   const users = await User.find({ role: { $ne: 'admin' } })
-    .select('name role isActive permissions createdAt updatedAt')
+    .select('name role isActive permissions learningPreferences createdAt updatedAt')
     .sort({ createdAt: -1 })
     .lean();
 

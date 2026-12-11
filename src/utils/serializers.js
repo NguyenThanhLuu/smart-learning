@@ -23,6 +23,11 @@ export function serializeUser(user) {
     name: value.name,
     role: value.role || 'user',
     isActive: value.isActive !== false,
+    learningPreferences: {
+      edgeEnglishSpeechRate: value.learningPreferences?.edgeEnglishSpeechRate ?? 1,
+      edgeVietnameseSpeechRate: value.learningPreferences?.edgeVietnameseSpeechRate ?? 1,
+      nativeLanguage: value.learningPreferences?.nativeLanguage ?? 'vi',
+    },
     permissions: {
       writingTutor: value.role === 'admin' || value.permissions?.writingTutor === true,
       speakingTutor: value.role === 'admin' || value.permissions?.speakingTutor === true,

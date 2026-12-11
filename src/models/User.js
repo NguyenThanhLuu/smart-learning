@@ -40,6 +40,11 @@ const userSchema = new mongoose.Schema(
       fullArticleTranslation: { type: Boolean, default: false },
       articleReadAloud: { type: Boolean, default: false },
     },
+    learningPreferences: {
+      edgeEnglishSpeechRate: { type: Number, min: 0, max: 1.5, default: 1 },
+      edgeVietnameseSpeechRate: { type: Number, min: 0, max: 1.5, default: 1 },
+      nativeLanguage: { type: String, enum: ['vi', 'es', 'fr', 'de', 'pt', 'ja', 'ko', 'zh', 'th', 'id', 'ar', 'hi'], default: 'vi' },
+    },
     tokenVersion: {
       type: Number,
       default: 0,

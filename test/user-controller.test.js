@@ -6,8 +6,10 @@ import {
   activateUserAccount,
   deactivateUserAccount,
   listUserAccounts,
+  updateLearningPreferences,
 } from '../src/controllers/user-controller.js';
 import { User } from '../src/models/User.js';
+import { learningPreferencesSchema } from '../src/schemas/request-schemas.js';
 
 function createResponseRecorder() {
   return {
@@ -17,6 +19,19 @@ function createResponseRecorder() {
     },
   };
 }
+
+test('saves validated learning preferences on the authenticated account', async () => {
+  const preferences = learningPreferencesSchema.parse({
+    edgeEnglishSpeechRate: 0.75, edgeVietnameseSpeechRate: 1.2, nativeLanguage: 'fr',
+  });
+  const user = { _id: new mongoose.Types.ObjectId(), name: 'Learner', role: 'user',
+    async save() { this.saved = true; } };
+  const response = createResponseRecorder();
+  await updateLearningPreferences({ user, body: preferences }, response);
+  assert.equal(user.saved, true);
+  assert.deepEqual(response.payload.data.learningPreferences, preferences);
+  assert.equal(learningPreferencesSchema.safeParse({ ...preferences, edgeEnglishSpeechRate: 2 }).success, false);
+});
 
 test('account listing excludes admin users at the database query', async () => {
   const originalFind = User.find;
@@ -54,7 +69,7 @@ test('account listing excludes admin users at the database query', async () => {
     await listUserAccounts({}, response);
 
     assert.deepEqual(receivedFilter, { role: { $ne: 'admin' } });
-    assert.equal(receivedSelection, 'name role isActive permissions createdAt updatedAt');
+    assert.equal(receivedSelection, 'name role isActive permissions learningPreferences createdAt updatedAt');
     assert.deepEqual(receivedSort, { createdAt: -1 });
     assert.equal(response.payload.data[0].id, accountId.toString());
     assert.equal(response.payload.data[0].isActive, true);

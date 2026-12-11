@@ -27,6 +27,12 @@ export const userAccountSchema = z
     path: ['confirmCode'],
   });
 
+export const learningPreferencesSchema = z.object({
+  edgeEnglishSpeechRate: z.number().finite().min(0).max(1.5),
+  edgeVietnameseSpeechRate: z.number().finite().min(0).max(1.5),
+  nativeLanguage: z.enum(['vi', 'es', 'fr', 'de', 'pt', 'ja', 'ko', 'zh', 'th', 'id', 'ar', 'hi']),
+});
+
 export const createArticleSchema = z.object({
   title: z
     .string()

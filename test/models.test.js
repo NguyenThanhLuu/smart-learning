@@ -24,6 +24,9 @@ test('new users are active by default and expose their account status', async ()
   assert.equal(user.isActive, true);
   assert.equal(result.isActive, true);
   assert.equal(result.role, 'user');
+  assert.deepEqual(result.learningPreferences, {
+    edgeEnglishSpeechRate: 1, edgeVietnameseSpeechRate: 1, nativeLanguage: 'vi',
+  });
 });
 
 test('vocabulary keeps the frontend field contract', async () => {

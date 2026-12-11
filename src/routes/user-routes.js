@@ -5,19 +5,21 @@ import {
   createUser,
   deactivateUserAccount,
   getCurrentUser,
+  updateLearningPreferences,
   listUserAccounts,
   updateCurrentUser,
   updateUserPermissions,
 } from '../controllers/user-controller.js';
 import { requireRole } from '../middleware/require-role.js';
 import { validateBody } from '../middleware/validate-body.js';
-import { userAccountSchema, userPermissionsSchema } from '../schemas/request-schemas.js';
+import { learningPreferencesSchema, userAccountSchema, userPermissionsSchema } from '../schemas/request-schemas.js';
 import { asyncHandler } from '../utils/async-handler.js';
 
 const router = Router();
 
 router.get('/', requireRole('admin'), asyncHandler(listUserAccounts));
 router.get('/me', asyncHandler(getCurrentUser));
+router.patch('/me/learning-preferences', validateBody(learningPreferencesSchema), asyncHandler(updateLearningPreferences));
 router.patch(
   '/me',
   validateBody(userAccountSchema),
