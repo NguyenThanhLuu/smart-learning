@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { generateShortSpeechAudio } from '../controllers/speech-controller.js';
 import { Vocabulary } from '../models/Vocabulary.js';
 import { VocabularySpeech } from '../models/VocabularySpeech.js';
+import { EDGE_OUTPUT_FORMAT } from './edge-speech.js';
+import { isValidSpeechAudio, MP3_MIME_TYPE, WAV_MIME_TYPE } from './speech-audio.js';
 
 const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
 
@@ -10,18 +12,16 @@ export function vocabularySpeechHash(name) {
   return createHash('sha256').update(`en-US:Kore:v1:${String(name || '').trim().toLowerCase().replace(/\s+/gu, ' ')}`).digest('hex');
 }
 
-function validAudio(audio) {
-  return audio?.length > 0 && audio.length <= MAX_AUDIO_BYTES && audio.toString('ascii', 0, 4) === 'RIFF';
-}
-
 export async function getCachedVocabularySpeech(vocabulary) {
   const saved = await VocabularySpeech.findOne({
     vocabulary: vocabulary._id,
     user: vocabulary.user,
     textHash: vocabularySpeechHash(vocabulary.name),
-  }).select('audio');
+  }).select('audio mimeType edgeFormat');
   const audio = saved?.audio ? Buffer.from(saved.audio) : null;
-  return validAudio(audio) ? audio : null;
+  const mimeType = saved?.mimeType || WAV_MIME_TYPE;
+  if (mimeType === MP3_MIME_TYPE && saved?.edgeFormat !== EDGE_OUTPUT_FORMAT) return null;
+  return isValidSpeechAudio(audio, mimeType, MAX_AUDIO_BYTES) ? { audio, mimeType } : null;
 }
 
 export async function generateVocabularySpeech(vocabulary) {
@@ -29,10 +29,14 @@ export async function generateVocabularySpeech(vocabulary) {
   if (cached) return cached;
 
   const textHash = vocabularySpeechHash(vocabulary.name);
-  let audio;
+  let speech;
   try {
-    audio = Buffer.from(await generateShortSpeechAudio(vocabulary.name), 'base64');
-    if (!validAudio(audio)) throw new Error('Generated vocabulary audio is invalid.');
+    const generated = await generateShortSpeechAudio(vocabulary.name);
+    const audio = Buffer.from(generated.audio, 'base64');
+    if (!isValidSpeechAudio(audio, generated.mimeType, MAX_AUDIO_BYTES)) {
+      throw new Error('Generated vocabulary audio is invalid.');
+    }
+    speech = { audio, mimeType: generated.mimeType };
   } catch (error) {
     console.warn('Vocabulary speech generation failed', { vocabularyId: String(vocabulary._id), errorName: error?.name });
     return null;
@@ -43,8 +47,16 @@ export async function generateVocabularySpeech(vocabulary) {
 
   const filter = { vocabulary: vocabulary._id, user: vocabulary.user };
   const update = {
-    $set: { textHash, audio },
-    $unset: { status: '', attempts: '', nextAttemptAt: '', leaseUntil: '' },
+    $set: {
+      textHash,
+      audio: speech.audio,
+      mimeType: speech.mimeType,
+      ...(speech.mimeType === MP3_MIME_TYPE ? { edgeFormat: EDGE_OUTPUT_FORMAT } : {}),
+    },
+    $unset: {
+      status: '', attempts: '', nextAttemptAt: '', leaseUntil: '',
+      ...(speech.mimeType === WAV_MIME_TYPE ? { edgeFormat: '' } : {}),
+    },
   };
   try {
     await VocabularySpeech.updateOne(filter, update, { upsert: true });
@@ -52,5 +64,5 @@ export async function generateVocabularySpeech(vocabulary) {
     if (error?.code !== 11000) throw error;
     await VocabularySpeech.updateOne(filter, update);
   }
-  return audio;
+  return speech;
 }

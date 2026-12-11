@@ -5,13 +5,17 @@ import { generateSpeech } from '../src/controllers/speech-controller.js';
 import { generateArticleSpeech } from '../src/controllers/speech-controller.js';
 import { Article } from '../src/models/Article.js';
 import { ArticleNarrationChunk } from '../src/models/ArticleNarrationChunk.js';
-import { SpeechRoutingState } from '../src/models/SpeechRoutingState.js';
+import { EdgeTTS } from 'node-edge-tts';
 import { requireFeature } from '../src/middleware/require-feature.js';
 import { speechSchema } from '../src/schemas/request-schemas.js';
 
 test.beforeEach((context) => {
-  context.mock.method(SpeechRoutingState, 'findOneAndUpdate', async () => ({ sequence: 1 }));
-  context.mock.method(SpeechRoutingState, 'updateOne', async () => ({}));
+  const previous = process.env.EDGE_TTS_ENABLED;
+  process.env.EDGE_TTS_ENABLED = 'false';
+  context.after(() => {
+    if (previous === undefined) delete process.env.EDGE_TTS_ENABLED;
+    else process.env.EDGE_TTS_ENABLED = previous;
+  });
 });
 
 test('requests a single female voice and returns reusable WAV audio', async (context) => {
@@ -116,8 +120,7 @@ test('quota errors skip primary retries and try the TTS fallback', async (contex
   assert.equal(response.payload.data.audio, audio);
 });
 
-test('short speech starts with Flash TTS even when shared routing favors Flash-Lite', async (context) => {
-  SpeechRoutingState.findOneAndUpdate.mock.mockImplementation(async () => ({ sequence: 3 }));
+test('short speech starts with Flash TTS before Flash-Lite', async (context) => {
   const previous = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'test-key';
   context.after(() => {
@@ -201,12 +204,8 @@ test('full article narration requires permission and owned article text', async 
     assert.deepEqual(filter, { _id: 'article-id', user: 'learner-id' });
     return { _id: 'article-id', content: '0:00\tHello there.\n0:04\tHow are you?' };
   });
-  context.mock.method(ArticleNarrationChunk, 'findOne', async () => null);
-  let savedChunk;
-  context.mock.method(ArticleNarrationChunk, 'create', async (chunk) => { savedChunk = chunk; });
-  context.mock.method(ArticleNarrationChunk, 'find', () => ({
-    sort: () => ({ select: () => ({ lean: async () => [] }) }),
-  }));
+  context.mock.method(ArticleNarrationChunk, 'findOne', () => assert.fail('Article audio must not be read from MongoDB'));
+  context.mock.method(ArticleNarrationChunk, 'create', () => assert.fail('Article audio must not be saved to MongoDB'));
   await assert.rejects(generateArticleSpeech({
     params: { id: 'article-id' }, user: { _id: 'learner-id' }, body: { text: 'Another article' },
   }, {}), { statusCode: 400 });
@@ -226,48 +225,37 @@ test('full article narration requires permission and owned article text', async 
     params: { id: 'article-id' }, user: { _id: 'learner-id' }, body: { text: 'Hello there.' },
   }, response);
   assert.equal(response.payload.data.mimeType, 'audio/wav');
-  assert.equal(savedChunk.article, 'article-id');
-  assert.equal(savedChunk.user, 'learner-id');
-  assert.equal(savedChunk.byteLength, Buffer.from(audio, 'base64').length);
+  assert.equal(response.payload.data.audio, audio);
 });
 
-test('saved article audio plays again without calling Gemini', async (context) => {
-  const audio = Buffer.from('RIFFsample');
-  context.mock.method(Article, 'findOne', async () => ({ _id: 'article-id', content: '0:00\tHello there.' }));
-  let cacheFilter;
-  context.mock.method(ArticleNarrationChunk, 'findOne', async (filter) => {
-    cacheFilter = filter;
-    return { audio };
-  });
-  context.mock.method(globalThis, 'fetch', () => assert.fail('Saved audio must not call Gemini'));
-  const response = { json(payload) { this.payload = payload; } };
-  await generateArticleSpeech({
-    params: { id: 'article-id' }, user: { _id: 'learner-id' }, body: { text: 'Hello there.' },
-  }, response);
-  assert.equal(cacheFilter.article, 'article-id');
-  assert.equal(cacheFilter.user, 'learner-id');
-  assert.equal(response.payload.data.audio, audio.toString('base64'));
-});
-
-test('cached narration can span a sentence split by timeline timestamps', async (context) => {
-  const audio = Buffer.from('RIFFsample');
+test('article narration accepts text across timestamps without saving audio', async (context) => {
+  const audio = Buffer.from('RIFFsample').toString('base64');
   context.mock.method(Article, 'findOne', async () => ({
     _id: 'article-id',
     content: '0:00\tI would say\n0:04\tthis is continuous. Next sentence.',
   }));
-  context.mock.method(ArticleNarrationChunk, 'findOne', async () => ({ audio }));
-  context.mock.method(globalThis, 'fetch', () => assert.fail('Saved audio must not call Gemini'));
+  context.mock.method(ArticleNarrationChunk, 'findOne', () => assert.fail('Article audio must not be read from MongoDB'));
+  context.mock.method(ArticleNarrationChunk, 'create', () => assert.fail('Article audio must not be saved to MongoDB'));
+  const previous = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  context.after(() => {
+    if (previous === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previous;
+  });
+  context.mock.method(globalThis, 'fetch', async () => Response.json({
+    steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio }] }],
+  }));
   const response = { json(payload) { this.payload = payload; } };
   await generateArticleSpeech({
     params: { id: 'article-id' }, user: { _id: 'learner-id' },
-    body: { text: 'I would say this is continuous.', cachedOnly: true },
+    body: { text: 'I would say this is continuous.' },
   }, response);
-  assert.equal(response.payload.data.audio, audio.toString('base64'));
+  assert.equal(response.payload.data.audio, audio);
 });
 
 test('cache-only article audio lookup does not call Gemini on a miss', async (context) => {
   context.mock.method(Article, 'findOne', async () => ({ _id: 'article-id', content: '0:00\tHello there.' }));
-  context.mock.method(ArticleNarrationChunk, 'findOne', async () => null);
+  context.mock.method(ArticleNarrationChunk, 'findOne', () => assert.fail('Article audio must not be read from MongoDB'));
   context.mock.method(globalThis, 'fetch', () => assert.fail('A cache-only lookup must not call Gemini'));
   const response = { status(code) { this.statusCode = code; return this; }, end() { this.ended = true; } };
   await generateArticleSpeech({
@@ -277,32 +265,72 @@ test('cache-only article audio lookup does not call Gemini on a miss', async (co
   assert.equal(response.ended, true);
 });
 
-test('audio cache removes the oldest chunks when its storage budget is exceeded', async (context) => {
+test('Edge TTS is the third source and returns MP3 after both Gemini models fail', async (context) => {
+  process.env.EDGE_TTS_ENABLED = 'true';
   const previous = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'test-key';
   context.after(() => {
     if (previous === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = previous;
   });
-  const audio = Buffer.from('RIFFsample').toString('base64');
-  context.mock.method(Article, 'findOne', async () => ({ _id: 'article-id', content: 'Hello there.' }));
-  context.mock.method(ArticleNarrationChunk, 'findOne', async () => null);
-  context.mock.method(ArticleNarrationChunk, 'create', async () => {});
-  context.mock.method(ArticleNarrationChunk, 'find', () => ({
-    sort: () => ({ select: () => ({ lean: async () => [
-      { _id: 'newer', byteLength: 350 * 1024 * 1024 },
-      { _id: 'older', byteLength: 60 * 1024 * 1024 },
-    ] }) }),
-  }));
-  let deleted;
-  context.mock.method(ArticleNarrationChunk, 'deleteMany', async (filter) => { deleted = filter; });
-  context.mock.method(globalThis, 'fetch', async () => Response.json({
-    steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio }] }],
-  }));
+  const models = [];
+  context.mock.method(globalThis, 'fetch', async (_url, options) => {
+    models.push(JSON.parse(options.body).model);
+    return Response.json({ error: 'unavailable' }, { status: 503 });
+  });
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    assert.equal(this.outputFormat, 'audio-24khz-96kbitrate-mono-mp3');
+    yield Buffer.from('ID3sample');
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  await generateSpeech({ body: { text: 'Hello there.' } }, response);
+  assert.deepEqual(models, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
+  assert.deepEqual(response.payload.data, {
+    audio: Buffer.from('ID3sample').toString('base64'), mimeType: 'audio/mpeg',
+  });
+});
+
+test('article narration uses a Vietnamese Edge voice and does not save MP3', async (context) => {
+  process.env.EDGE_TTS_ENABLED = 'true';
+  const previous = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  context.after(() => {
+    if (previous === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previous;
+  });
+  context.mock.method(Article, 'findOne', async () => ({ _id: 'article-id', content: 'Xin chào thế giới.' }));
+  context.mock.method(ArticleNarrationChunk, 'findOne', () => assert.fail('Article audio must not be read from MongoDB'));
+  context.mock.method(ArticleNarrationChunk, 'create', () => assert.fail('Article audio must not be saved to MongoDB'));
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    assert.equal(this.lang, 'vi-VN');
+    assert.equal(this.voice, 'vi-VN-HoaiMyNeural');
+    yield Buffer.from('ID3vietnamese');
+  });
   const response = { json(payload) { this.payload = payload; } };
   await generateArticleSpeech({
-    params: { id: 'article-id' }, user: { _id: 'learner-id' }, body: { text: 'Hello there.' },
+    params: { id: 'article-id' }, user: { _id: 'learner-id' }, body: { text: 'Xin chào thế giới.' },
   }, response);
-  assert.deepEqual(deleted, { _id: { $in: ['older'] } });
-  assert.equal(response.payload.data.audio, audio);
+  assert.equal(response.payload.data.mimeType, 'audio/mpeg');
+});
+
+test('invalid Edge audio falls through to a server error', async (context) => {
+  process.env.EDGE_TTS_ENABLED = 'true';
+  const previous = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  context.after(() => {
+    if (previous === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previous;
+  });
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    yield Buffer.from('bad audio');
+  });
+  await assert.rejects(generateSpeech({ body: { text: 'Hello' } }, {}), { statusCode: 503 });
+});
+
+test('cancelled speech does not start Edge TTS', async (context) => {
+  process.env.EDGE_TTS_ENABLED = 'true';
+  const controller = new AbortController();
+  controller.abort();
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', () => assert.fail('Cancelled speech must not start Edge TTS'));
+  await assert.rejects(generateSpeech({ body: { text: 'Hello' }, signal: controller.signal }, {}), { statusCode: 499 });
 });

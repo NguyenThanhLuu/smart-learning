@@ -4,6 +4,8 @@ const narrationProgressSchema = new mongoose.Schema({
   queueIndex: { type: Number, required: true, min: 0 },
   text: { type: String, required: true, maxlength: 1200 },
   offsetSeconds: { type: Number, required: true, min: 0 },
+  segmentIndex: { type: Number, min: 0 },
+  audioStartSegmentIndex: { type: Number, min: 0 },
   sourceHash: { type: String, required: true },
 }, { _id: false });
 

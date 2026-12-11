@@ -53,9 +53,12 @@ test('saves a position inside a sentence continued after a timestamp', async (co
   const response = { json(payload) { this.payload = payload; } };
   await saveArticleNarrationProgress({
     params: { id: 'article-id' }, user: { _id: 'learner-id' },
-    body: { queueIndex: 0, text: 'I would say this is continuous.', offsetSeconds: 1.2 },
+    body: { queueIndex: 0, text: 'I would say this is continuous.', offsetSeconds: 0, segmentIndex: 1, audioStartSegmentIndex: 1 },
   }, response);
   assert.equal(article.narrationProgress.text, 'I would say this is continuous.');
+  assert.equal(response.payload.data.segmentIndex, 1);
+  assert.equal(response.payload.data.audioStartSegmentIndex, 1);
+  assert.equal(serializeArticle(article).narrationProgress.segmentIndex, 1);
 });
 
 test('clears an owned article listening position after completion', async (context) => {

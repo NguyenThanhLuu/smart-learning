@@ -1,43 +1,17 @@
-import { setTimeout as delay } from 'node:timers/promises';
-import { createHash } from 'node:crypto';
-
 import { Article } from '../models/Article.js';
-import { ArticleNarrationChunk } from '../models/ArticleNarrationChunk.js';
 import { articleContainsNarrationText } from '../utils/article-narration-source.js';
 import { detectSpeechLanguage } from '../utils/speech-language.js';
-import { orderSpeechModels, temporarilyAvoidSpeechModel } from '../utils/speech-routing.js';
+import { requestEdgeSpeech } from '../utils/edge-speech.js';
+import { WAV_MIME_TYPE } from '../utils/speech-audio.js';
 import { ApiError } from '../utils/api-error.js';
 
 const SPEECH_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-const SPEECH_DEADLINE_MS = 45_000;
 const SHORT_SPEECH_ATTEMPT_MS = 7_000;
-const MIN_ATTEMPT_MS = 5_000;
-const MAX_ATTEMPT_MS = 12_000;
-const RETRY_DELAY_MS = 350;
-const QUOTA_COOLDOWN_MS = 60_000;
-const ERROR_COOLDOWN_MS = 10_000;
-const MAX_CACHED_AUDIO_BYTES = 400 * 1024 * 1024;
-const MAX_CACHED_CHUNK_BYTES = 12 * 1024 * 1024;
-
-function hashText(text) {
-  return createHash('sha256').update(text).digest('hex');
-}
-
-async function pruneArticleNarrationCache() {
-  const chunks = await ArticleNarrationChunk.find()
-    .sort({ createdAt: -1 })
-    .select('_id byteLength')
-    .lean();
-  let total = 0;
-  const expiredIds = [];
-  for (const chunk of chunks) {
-    total += chunk.byteLength;
-    if (total > MAX_CACHED_AUDIO_BYTES) expiredIds.push(chunk._id);
-  }
-  if (expiredIds.length) {
-    await ArticleNarrationChunk.deleteMany({ _id: { $in: expiredIds } });
-  }
-}
+const ARTICLE_SPEECH_ATTEMPT_MS = 12_000;
+const SHORT_EDGE_ATTEMPT_MS = 5_000;
+const ARTICLE_EDGE_ATTEMPT_MS = 12_000;
+const MAX_SHORT_AUDIO_BYTES = 4 * 1024 * 1024;
+const MAX_ARTICLE_AUDIO_BYTES = 12 * 1024 * 1024;
 
 function getSpeechModels() {
   const primary = process.env.GEMINI_TTS_MODEL?.trim() || 'gemini-3.8-flash-tts';
@@ -94,47 +68,67 @@ async function requestSpeech({ key, model, text, language, signal, timeoutMs, at
   }
 }
 
-async function generateSpeechAudio(request, { quickFallback = false } = {}) {
+async function generateSpeechAudio(request, { article = false } = {}) {
   const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key) throw new ApiError(503, 'AI speech is not configured.');
-  const models = quickFallback ? getSpeechModels() : await orderSpeechModels(getSpeechModels());
   const language = request.speechLanguage || request.body.language || detectSpeechLanguage(request.body.text);
-  const deadline = quickFallback ? Number.POSITIVE_INFINITY : Date.now() + SPEECH_DEADLINE_MS;
-  const quotaBlocked = new Set();
-
-  const maxRounds = quickFallback ? 1 : models.length === 1 ? 3 : 2;
-  for (let round = 1; round <= maxRounds; round += 1) {
-    if (quotaBlocked.size === models.length) break;
-    if (round > 1) {
-      try { await delay(RETRY_DELAY_MS, undefined, { signal: request.signal }); }
-      catch { break; }
-    }
-    for (const model of models) {
-      if (request.signal?.aborted || quotaBlocked.has(model)) continue;
-      const timeoutMs = Math.min(quickFallback ? SHORT_SPEECH_ATTEMPT_MS : MAX_ATTEMPT_MS, deadline - Date.now());
-      if (timeoutMs < MIN_ATTEMPT_MS) break;
-      const result = await requestSpeech({ key, model, text: request.body.text, language, signal: request.signal, timeoutMs, attempt: round });
-      if (result.audio) return result.audio;
+  let quotaFailures = 0;
+  if (key) {
+    for (const model of getSpeechModels()) {
       if (request.signal?.aborted) break;
-      if (!result.retryable && !quickFallback) {
-        throw new ApiError(502, 'AI speech is temporarily unavailable.');
-      }
-      if (result.status === 429) quotaBlocked.add(model);
-      if (!quickFallback) {
-        await temporarilyAvoidSpeechModel(model, result.status === 429 ? QUOTA_COOLDOWN_MS : ERROR_COOLDOWN_MS);
-      }
+      const result = await requestSpeech({
+        key, model, text: request.body.text, language, signal: request.signal,
+        timeoutMs: article ? ARTICLE_SPEECH_ATTEMPT_MS : SHORT_SPEECH_ATTEMPT_MS,
+        attempt: 1,
+      });
+      if (result.audio) return { audio: result.audio, mimeType: WAV_MIME_TYPE };
+      if (result.status === 429) quotaFailures += 1;
     }
   }
-  throw new ApiError(quotaBlocked.size === models.length ? 429 : 502, 'AI speech is temporarily unavailable.');
+  if (request.signal?.aborted) throw new ApiError(499, 'Speech request was cancelled.');
+  if (process.env.EDGE_TTS_ENABLED !== 'false') {
+    const startedAt = Date.now();
+    try {
+      const speech = await requestEdgeSpeech({
+        text: request.body.text,
+        language,
+        signal: request.signal,
+        timeoutMs: article ? ARTICLE_EDGE_ATTEMPT_MS : SHORT_EDGE_ATTEMPT_MS,
+        maxBytes: article ? MAX_ARTICLE_AUDIO_BYTES : MAX_SHORT_AUDIO_BYTES,
+      });
+      console.info('Edge speech generated', { language, durationMs: Date.now() - startedAt });
+      return speech;
+    } catch (error) {
+      if (request.signal?.aborted) throw new ApiError(499, 'Speech request was cancelled.');
+      console.warn('Edge speech request failed', { errorName: error?.name, durationMs: Date.now() - startedAt });
+    }
+  }
+  const status = !key ? 503 : quotaFailures === getSpeechModels().length ? 429 : 502;
+  throw new ApiError(status, 'AI speech is temporarily unavailable.');
+}
+
+async function generateSpeechForResponse(request, response, options) {
+  const controller = new AbortController();
+  const onClose = () => {
+    if (!response.writableEnded) controller.abort();
+  };
+  response.on?.('close', onClose);
+  const signal = request.signal
+    ? AbortSignal.any([request.signal, controller.signal])
+    : controller.signal;
+  try {
+    return await generateSpeechAudio({ ...request, signal }, options);
+  } finally {
+    response.off?.('close', onClose);
+  }
 }
 
 export async function generateSpeech(request, response) {
-  const audio = await generateSpeechAudio(request, { quickFallback: true });
-  response.json({ data: { audio, mimeType: 'audio/wav' } });
+  const speech = await generateSpeechForResponse(request, response);
+  response.json({ data: speech });
 }
 
 export function generateShortSpeechAudio(text) {
-  return generateSpeechAudio({ body: { text }, speechLanguage: 'en-US' }, { quickFallback: true });
+  return generateSpeechAudio({ body: { text }, speechLanguage: 'en-US' });
 }
 
 export async function generateArticleSpeech(request, response) {
@@ -145,41 +139,10 @@ export async function generateArticleSpeech(request, response) {
   if (!articleContainsNarrationText(article.content, selection)) {
     throw new ApiError(400, 'The spoken text must belong to this article.');
   }
-  const cacheFilter = {
-    article: article._id,
-    user: request.user._id,
-    sourceHash: hashText(article.content),
-    textHash: hashText(articleLanguage === 'vi-VN' ? `vi-VN:${selection}` : selection),
-  };
-  try {
-    const cached = await ArticleNarrationChunk.findOne(cacheFilter);
-    if (cached?.audio?.length) {
-      const cachedAudio = Buffer.from(cached.audio);
-      if (cachedAudio.subarray(0, 4).equals(Buffer.from('RIFF'))) {
-        response.json({ data: { audio: cachedAudio.toString('base64'), mimeType: 'audio/wav' } });
-        return;
-      }
-      await ArticleNarrationChunk.deleteOne({ _id: cached._id });
-    }
-  } catch (error) {
-    console.warn('Saved article audio could not be loaded', { articleId: request.params.id, errorName: error?.name });
-  }
   if (request.body.cachedOnly) {
     response.status(204).end();
     return;
   }
-
-  const audio = await generateSpeechAudio({ ...request, speechLanguage: articleLanguage });
-  const audioBuffer = Buffer.from(audio, 'base64');
-  if (audioBuffer.length <= MAX_CACHED_CHUNK_BYTES) {
-    try {
-      await ArticleNarrationChunk.create({ ...cacheFilter, audio: audioBuffer, byteLength: audioBuffer.length });
-      await pruneArticleNarrationCache();
-    } catch (error) {
-      if (error?.code !== 11000) {
-        console.warn('Article audio could not be saved', { articleId: request.params.id, errorName: error?.name });
-      }
-    }
-  }
-  response.json({ data: { audio, mimeType: 'audio/wav' } });
+  const speech = await generateSpeechForResponse({ ...request, speechLanguage: articleLanguage }, response, { article: true });
+  response.json({ data: speech });
 }

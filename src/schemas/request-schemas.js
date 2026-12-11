@@ -82,6 +82,8 @@ export const articleNarrationProgressSchema = z.object({
   queueIndex: z.number().int().min(0),
   text: z.string().trim().min(1).max(1200),
   offsetSeconds: z.number().finite().min(0),
+  segmentIndex: z.number().int().min(0).optional(),
+  audioStartSegmentIndex: z.number().int().min(0).optional(),
 });
 
 export const vocabularySuggestionSchema = z.object({

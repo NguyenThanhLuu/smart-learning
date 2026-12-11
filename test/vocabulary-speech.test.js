@@ -3,7 +3,10 @@ import { mock, test } from 'node:test';
 
 import { Vocabulary } from '../src/models/Vocabulary.js';
 import { VocabularySpeech } from '../src/models/VocabularySpeech.js';
+import { EdgeTTS } from 'node-edge-tts';
+import { getVocabularySpeech } from '../src/controllers/vocabulary-controller.js';
 import { generateVocabularySpeech, getCachedVocabularySpeech, vocabularySpeechHash } from '../src/utils/vocabulary-speech.js';
+import { EDGE_OUTPUT_FORMAT } from '../src/utils/edge-speech.js';
 
 const word = { _id: 'word-1', user: 'user-1', name: 'Hello' };
 const audio = Buffer.from('RIFFaudio');
@@ -16,7 +19,7 @@ test('the same vocabulary text has one stable audio cache key', () => {
 test('saved audio is read only for the current word and its owner', async () => {
   const find = mock.method(VocabularySpeech, 'findOne', () => ({ select: async () => ({ audio }) }));
   try {
-    assert.deepEqual(await getCachedVocabularySpeech(word), audio);
+    assert.deepEqual(await getCachedVocabularySpeech(word), { audio, mimeType: 'audio/wav' });
     assert.deepEqual(find.mock.calls[0].arguments[0], {
       vocabulary: word._id,
       user: word.user,
@@ -40,7 +43,7 @@ test('a saved AI voice is reused without calling a model', async () => {
   const find = mock.method(VocabularySpeech, 'findOne', () => ({ select: async () => ({ audio }) }));
   const fetch = mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected AI call'); });
   try {
-    assert.deepEqual(await generateVocabularySpeech(word), audio);
+    assert.deepEqual(await generateVocabularySpeech(word), { audio, mimeType: 'audio/wav' });
     assert.equal(fetch.mock.callCount(), 0);
   } finally {
     find.mock.restore();
@@ -58,12 +61,13 @@ test('new AI audio is saved for the requested word and owner', async () => {
     steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio.toString('base64') }] }],
   }));
   try {
-    assert.deepEqual(await generateVocabularySpeech(word), audio);
+    assert.deepEqual(await generateVocabularySpeech(word), { audio, mimeType: 'audio/wav' });
     assert.deepEqual(findWord.mock.calls[0].arguments[0], { _id: word._id, user: word.user });
     const [filter, update, options] = save.mock.calls[0].arguments;
     assert.deepEqual(filter, { vocabulary: word._id, user: word.user });
     assert.equal(update.$set.textHash, vocabularySpeechHash(word.name));
     assert.deepEqual(update.$set.audio, audio);
+    assert.equal(update.$set.mimeType, 'audio/wav');
     assert.equal(options.upsert, true);
     assert.equal(fetch.mock.callCount(), 1);
   } finally {
@@ -74,4 +78,75 @@ test('new AI audio is saved for the requested word and owner', async () => {
     if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = previousKey;
   }
+});
+
+test('saved MP3 audio is returned for the same owner without generating it again', async () => {
+  const mp3 = Buffer.from('ID3saved-audio');
+  const find = mock.method(VocabularySpeech, 'findOne', () => ({
+    select: async () => ({ audio: mp3, mimeType: 'audio/mpeg', edgeFormat: EDGE_OUTPUT_FORMAT }),
+  }));
+  const fetch = mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected AI call'); });
+  try {
+    assert.deepEqual(await generateVocabularySpeech(word), { audio: mp3, mimeType: 'audio/mpeg' });
+    assert.equal(fetch.mock.callCount(), 0);
+  } finally {
+    find.mock.restore();
+    fetch.mock.restore();
+  }
+});
+
+test('older 48 kbps Edge audio is regenerated instead of reused', async () => {
+  const mp3 = Buffer.from('ID3old-audio');
+  const find = mock.method(VocabularySpeech, 'findOne', () => ({
+    select: async () => ({ audio: mp3, mimeType: 'audio/mpeg' }),
+  }));
+  try {
+    assert.equal(await getCachedVocabularySpeech(word), null);
+  } finally {
+    find.mock.restore();
+  }
+});
+
+test('new Edge MP3 is saved for only the requested vocabulary and user', async (context) => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  const previousEdge = process.env.EDGE_TTS_ENABLED;
+  delete process.env.GEMINI_API_KEY;
+  process.env.EDGE_TTS_ENABLED = 'true';
+  context.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+    if (previousEdge === undefined) delete process.env.EDGE_TTS_ENABLED;
+    else process.env.EDGE_TTS_ENABLED = previousEdge;
+  });
+  const mp3 = Buffer.from('ID3generated-audio');
+  context.mock.method(VocabularySpeech, 'findOne', () => ({ select: async () => null }));
+  context.mock.method(Vocabulary, 'findOne', () => ({ select: async () => ({ name: word.name }) }));
+  const save = context.mock.method(VocabularySpeech, 'updateOne', async () => ({}));
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () { yield mp3; });
+  assert.deepEqual(await generateVocabularySpeech(word), { audio: mp3, mimeType: 'audio/mpeg' });
+  const [filter, update] = save.mock.calls[0].arguments;
+  assert.deepEqual(filter, { vocabulary: word._id, user: word.user });
+  assert.deepEqual(update.$set.audio, mp3);
+  assert.equal(update.$set.mimeType, 'audio/mpeg');
+  assert.equal(update.$set.edgeFormat, EDGE_OUTPUT_FORMAT);
+});
+
+test('a second device receives saved MP3 from the owned vocabulary endpoint', async (context) => {
+  const mp3 = Buffer.from('ID3saved-audio');
+  context.mock.method(Vocabulary, 'findOne', async (filter) => {
+    assert.deepEqual(filter, { _id: word._id, user: word.user });
+    return word;
+  });
+  context.mock.method(VocabularySpeech, 'findOne', () => ({
+    select: async () => ({ audio: mp3, mimeType: 'audio/mpeg', edgeFormat: EDGE_OUTPUT_FORMAT }),
+  }));
+  const response = {
+    setHeader(name, value) { this.headers ||= {}; this.headers[name] = value; },
+    type(value) { this.mimeType = value; return this; },
+    send(value) { this.body = value; },
+  };
+  await getVocabularySpeech({ params: { id: word._id }, user: { _id: word.user }, query: { text: word.name } }, response);
+  assert.equal(response.mimeType, 'audio/mpeg');
+  assert.deepEqual(response.body, mp3);
+  assert.equal(response.headers['Cache-Control'], 'private, no-store');
 });

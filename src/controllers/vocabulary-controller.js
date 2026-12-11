@@ -100,9 +100,9 @@ export async function getVocabularySpeech(request, response) {
   if (typeof request.query.text === 'string' && vocabularySpeechHash(request.query.text) !== vocabularySpeechHash(vocabulary.name)) {
     return response.status(204).end();
   }
-  const audio = await getCachedVocabularySpeech(vocabulary);
-  if (!audio) return response.status(204).end();
-  response.type('audio/wav').send(audio);
+  const speech = await getCachedVocabularySpeech(vocabulary);
+  if (!speech) return response.status(204).end();
+  response.type(speech.mimeType).send(speech.audio);
 }
 
 export async function createVocabularySpeech(request, response) {
@@ -112,7 +112,7 @@ export async function createVocabularySpeech(request, response) {
   if (typeof request.body?.text === 'string' && vocabularySpeechHash(request.body.text) !== vocabularySpeechHash(vocabulary.name)) {
     return response.status(204).end();
   }
-  const audio = await generateVocabularySpeech(vocabulary);
-  if (!audio) return response.status(204).end();
-  response.type('audio/wav').send(audio);
+  const speech = await generateVocabularySpeech(vocabulary);
+  if (!speech) return response.status(204).end();
+  response.type(speech.mimeType).send(speech.audio);
 }

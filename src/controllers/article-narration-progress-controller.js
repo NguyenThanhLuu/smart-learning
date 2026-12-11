@@ -15,6 +15,8 @@ export async function saveArticleNarrationProgress(request, response) {
     queueIndex: request.body.queueIndex,
     text,
     offsetSeconds: request.body.offsetSeconds,
+    segmentIndex: request.body.segmentIndex,
+    audioStartSegmentIndex: request.body.audioStartSegmentIndex,
     sourceHash: createHash('sha256').update(article.content).digest('hex'),
   };
   await article.save();
@@ -22,6 +24,8 @@ export async function saveArticleNarrationProgress(request, response) {
     queueIndex: article.narrationProgress.queueIndex,
     text: article.narrationProgress.text,
     offsetSeconds: article.narrationProgress.offsetSeconds,
+    ...(article.narrationProgress.segmentIndex != null ? { segmentIndex: article.narrationProgress.segmentIndex } : {}),
+    ...(article.narrationProgress.audioStartSegmentIndex != null ? { audioStartSegmentIndex: article.narrationProgress.audioStartSegmentIndex } : {}),
   } });
 }
 

@@ -75,7 +75,9 @@ export function serializeArticle(article) {
     ...serializeArticleMetadata(value),
     content: value.content,
     narrationProgress: progress?.sourceHash === sourceHash
-      ? { queueIndex: progress.queueIndex, text: progress.text, offsetSeconds: progress.offsetSeconds }
+      ? { queueIndex: progress.queueIndex, text: progress.text, offsetSeconds: progress.offsetSeconds,
+        ...(progress.segmentIndex != null ? { segmentIndex: progress.segmentIndex } : {}),
+        ...(progress.audioStartSegmentIndex != null ? { audioStartSegmentIndex: progress.audioStartSegmentIndex } : {}) }
       : null,
     ...(populatedUser ? { users: serializeUser(populatedUser) } : {}),
   };
