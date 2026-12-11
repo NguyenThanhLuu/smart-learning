@@ -313,6 +313,27 @@ test('article narration uses a Vietnamese Edge voice and does not save MP3', asy
   assert.equal(response.payload.data.mimeType, 'audio/mpeg');
 });
 
+test('retries Vietnamese Edge speech once before falling back to the device', async (context) => {
+  process.env.EDGE_TTS_ENABLED = 'true';
+  const previous = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  context.after(() => {
+    if (previous === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previous;
+  });
+  let attempts = 0;
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    attempts += 1;
+    assert.equal(this.voice, 'vi-VN-HoaiMyNeural');
+    if (attempts === 1) throw new Error('Temporary Edge failure');
+    yield Buffer.from('ID3vietnamese');
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  await generateSpeech({ body: { text: 'Xin chào', language: 'vi-VN' } }, response);
+  assert.equal(attempts, 2);
+  assert.equal(response.payload.data.mimeType, 'audio/mpeg');
+});
+
 test('invalid Edge audio falls through to a server error', async (context) => {
   process.env.EDGE_TTS_ENABLED = 'true';
   const previous = process.env.GEMINI_API_KEY;
@@ -321,10 +342,13 @@ test('invalid Edge audio falls through to a server error', async (context) => {
     if (previous === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = previous;
   });
+  let attempts = 0;
   context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    attempts += 1;
     yield Buffer.from('bad audio');
   });
   await assert.rejects(generateSpeech({ body: { text: 'Hello' } }, {}), { statusCode: 503 });
+  assert.equal(attempts, 2);
 });
 
 test('cancelled speech does not start Edge TTS', async (context) => {

@@ -86,20 +86,22 @@ async function generateSpeechAudio(request, { article = false } = {}) {
   }
   if (request.signal?.aborted) throw new ApiError(499, 'Speech request was cancelled.');
   if (process.env.EDGE_TTS_ENABLED !== 'false') {
-    const startedAt = Date.now();
-    try {
-      const speech = await requestEdgeSpeech({
-        text: request.body.text,
-        language,
-        signal: request.signal,
-        timeoutMs: article ? ARTICLE_EDGE_ATTEMPT_MS : SHORT_EDGE_ATTEMPT_MS,
-        maxBytes: article ? MAX_ARTICLE_AUDIO_BYTES : MAX_SHORT_AUDIO_BYTES,
-      });
-      console.info('Edge speech generated', { language, durationMs: Date.now() - startedAt });
-      return speech;
-    } catch (error) {
-      if (request.signal?.aborted) throw new ApiError(499, 'Speech request was cancelled.');
-      console.warn('Edge speech request failed', { errorName: error?.name, durationMs: Date.now() - startedAt });
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      const startedAt = Date.now();
+      try {
+        const speech = await requestEdgeSpeech({
+          text: request.body.text,
+          language,
+          signal: request.signal,
+          timeoutMs: article ? ARTICLE_EDGE_ATTEMPT_MS : SHORT_EDGE_ATTEMPT_MS,
+          maxBytes: article ? MAX_ARTICLE_AUDIO_BYTES : MAX_SHORT_AUDIO_BYTES,
+        });
+        console.info('Edge speech generated', { language, attempt, durationMs: Date.now() - startedAt });
+        return speech;
+      } catch (error) {
+        if (request.signal?.aborted) throw new ApiError(499, 'Speech request was cancelled.');
+        console.warn('Edge speech request failed', { language, attempt, errorName: error?.name, durationMs: Date.now() - startedAt });
+      }
     }
   }
   const status = !key ? 503 : quotaFailures === getSpeechModels().length ? 429 : 502;
