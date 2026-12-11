@@ -86,7 +86,7 @@ async function generateSpeechAudio(request, { article = false } = {}) {
   }
   if (request.signal?.aborted) throw new ApiError(499, 'Speech request was cancelled.');
   if (process.env.EDGE_TTS_ENABLED !== 'false') {
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
+    for (let attempt = 1; attempt <= (article ? 3 : 2); attempt += 1) {
       const startedAt = Date.now();
       try {
         const speech = await requestEdgeSpeech({
