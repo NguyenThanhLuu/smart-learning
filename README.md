@@ -56,11 +56,9 @@ Endpoint `POST /api/articles/youtube-transcript` giữ nguyên hợp đồng v�
 
 ## Âm AI cho từ vựng
 
-Sau khi lưu hoặc sửa từ, backend tạo một công việc phát âm trong MongoDB. Frontend yêu cầu tạo âm ở nền, còn `GET /api/vocabulary/:id/speech` chỉ trả âm AI đã lưu; khi chưa có âm thì trả `204` để trình duyệt phát giọng thiết bị. Công việc thất bại được thử lại với thời gian chờ tăng dần. Âm của từ bị xóa được xóa khỏi MongoDB.
+Sau khi lưu từ mới hoặc đổi tên từ, frontend gọi `POST /api/vocabulary/:id/speech` cho đúng từ của người dùng hiện tại. Backend thử model TTS chính rồi model dự phòng và lưu âm AI hợp lệ vào MongoDB theo `vocabulary` và `user`. Nếu tạo âm lỗi, từ vẫn được lưu và nút loa có thể thử lại sau. Không có cron hoặc tác vụ quét toàn bộ kho từ.
 
-Vercel Cron gọi `GET /api/cron/vocabulary-speech` lúc 05:00 và `GET /api/cron/vocabulary-speech-noon` lúc 12:00 hằng ngày theo giờ Việt Nam để thêm công việc cho các từ cũ và xử lý công việc còn thiếu của mọi người dùng. Mỗi lần gọi xử lý tối đa 100 từ hoặc dừng trước 210 giây, tùy điều kiện nào đến trước; nếu AI báo hết hạn mức thì dừng sớm. Đặt `CRON_SECRET` là một chuỗi ngẫu nhiên dài trong Environment Variables của backend trên Vercel; Vercel sẽ gửi chuỗi đó dưới dạng Bearer token. Cron không hoạt động cho tới khi biến này được cấu hình và backend được deploy lại. Cần bật Fluid Compute để thời lượng chạy của Vercel Function phù hợp với lượt xử lý dài này.
-
-Để xử lý toàn bộ từ cũ ngay khi triển khai, chạy `npm run backfill:speech` trong môi trường có `MONGODB_URI` và `GEMINI_API_KEY`. Script chạy nhiều lô liên tiếp, mặc định 100 từ mỗi lô; có thể đặt `VOCABULARY_SPEECH_BATCH_SIZE` từ 1 đến 100. Script dừng khi hết công việc đến hạn hoặc AI báo hết hạn mức. Công việc chưa hoàn thành vẫn nằm trong MongoDB cho cron hoặc lượt chạy sau.
+Khi nhấn loa, frontend kiểm tra cache âm AI trên thiết bị, rồi gọi `GET /api/vocabulary/:id/speech` để lấy bản lưu trong MongoDB. Nếu chưa có, frontend gọi `POST /api/vocabulary/:id/speech` và phát ngay âm AI được trả về; chỉ chuyển sang giọng trình duyệt khi cả hai model không tạo được âm. Âm AI nhận từ GET hoặc POST được lưu vào cache thiết bị. BE kiểm tra quyền sở hữu từ trước khi đọc, tạo hoặc lưu âm; từ bị xóa thì âm tương ứng cũng bị xóa.
 
 ## Import dữ liệu cũ
 

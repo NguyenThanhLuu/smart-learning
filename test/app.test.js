@@ -50,9 +50,9 @@ test('protected endpoints reject requests without a token', async () => {
   assert.equal(payload.message, 'Authentication is required.');
 });
 
-test('vocabulary speech backfill rejects requests without the cron secret', async () => {
+test('scheduled vocabulary speech routes are removed', async () => {
   for (const path of ['/api/cron/vocabulary-speech', '/api/cron/vocabulary-speech-noon']) {
     const response = await fetch(`${baseUrl}${path}`);
-    assert.equal(response.status, 401);
+    assert.equal(response.status, 404);
   }
 });

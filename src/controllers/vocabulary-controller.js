@@ -2,7 +2,7 @@ import { Vocabulary } from '../models/Vocabulary.js';
 import { VocabularySpeech } from '../models/VocabularySpeech.js';
 import { ApiError } from '../utils/api-error.js';
 import { serializeVocabulary } from '../utils/serializers.js';
-import { enqueueVocabularySpeech, getCachedVocabularySpeech, processVocabularySpeech, vocabularySpeechHash } from '../utils/vocabulary-speech.js';
+import { generateVocabularySpeech, getCachedVocabularySpeech, vocabularySpeechHash } from '../utils/vocabulary-speech.js';
 
 export async function listVocabulary(request, response) {
   const vocabulary = await Vocabulary.find({ user: request.user._id }).sort({
@@ -41,9 +41,6 @@ export async function createVocabulary(request, response) {
     user: request.user._id,
   });
 
-  try { await enqueueVocabularySpeech(vocabulary); }
-  catch (error) { console.warn('Vocabulary speech could not be queued', { vocabularyId: vocabulary.id, errorName: error?.name }); }
-
   response.status(201).json({ data: serializeVocabulary(vocabulary) });
 }
 
@@ -71,8 +68,11 @@ export async function updateVocabulary(request, response) {
   }
 
   if (request.body.name) {
-    try { await enqueueVocabularySpeech(vocabulary); }
-    catch (error) { console.warn('Vocabulary speech could not be queued', { vocabularyId: vocabulary.id, errorName: error?.name }); }
+    await VocabularySpeech.deleteOne({
+      vocabulary: vocabulary._id,
+      user: request.user._id,
+      textHash: { $ne: vocabularySpeechHash(vocabulary.name) },
+    });
   }
 
   response.json({ data: serializeVocabulary(vocabulary) });
@@ -105,9 +105,14 @@ export async function getVocabularySpeech(request, response) {
   response.type('audio/wav').send(audio);
 }
 
-export async function prepareVocabularySpeech(request, response) {
+export async function createVocabularySpeech(request, response) {
   const vocabulary = await Vocabulary.findOne({ _id: request.params.id, user: request.user._id });
   if (!vocabulary) throw new ApiError(404, 'Vocabulary could not be loaded.');
-  if (!await getCachedVocabularySpeech(vocabulary)) await processVocabularySpeech(vocabulary);
-  response.status(204).end();
+  response.setHeader('Cache-Control', 'private, no-store');
+  if (typeof request.body?.text === 'string' && vocabularySpeechHash(request.body.text) !== vocabularySpeechHash(vocabulary.name)) {
+    return response.status(204).end();
+  }
+  const audio = await generateVocabularySpeech(vocabulary);
+  if (!audio) return response.status(204).end();
+  response.type('audio/wav').send(audio);
 }
