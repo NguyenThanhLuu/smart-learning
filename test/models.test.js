@@ -26,6 +26,7 @@ test('new users are active by default and expose their account status', async ()
   assert.equal(result.role, 'user');
   assert.deepEqual(result.learningPreferences, {
     edgeEnglishSpeechRate: 1, edgeVietnameseSpeechRate: 1, nativeLanguage: 'vi',
+    edgeEnglishVoice: 'en-US-AriaNeural', edgeVietnameseVoice: 'vi-VN-HoaiMyNeural',
   });
 });
 

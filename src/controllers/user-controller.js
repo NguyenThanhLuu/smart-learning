@@ -39,7 +39,9 @@ export async function getCurrentUser(request, response) {
 }
 
 export async function updateLearningPreferences(request, response) {
-  request.user.learningPreferences = request.body;
+  const currentPreferences = request.user.learningPreferences?.toObject?.()
+    || request.user.learningPreferences || {};
+  request.user.learningPreferences = { ...currentPreferences, ...request.body };
   await request.user.save();
   response.json({ data: serializeUser(request.user) });
 }

@@ -23,6 +23,7 @@ function createResponseRecorder() {
 test('saves validated learning preferences on the authenticated account', async () => {
   const preferences = learningPreferencesSchema.parse({
     edgeEnglishSpeechRate: 0.75, edgeVietnameseSpeechRate: 1.2, nativeLanguage: 'fr',
+    edgeEnglishVoice: 'en-US-GuyNeural', edgeVietnameseVoice: 'vi-VN-NamMinhNeural',
   });
   const user = { _id: new mongoose.Types.ObjectId(), name: 'Learner', role: 'user',
     async save() { this.saved = true; } };
@@ -31,6 +32,7 @@ test('saves validated learning preferences on the authenticated account', async 
   assert.equal(user.saved, true);
   assert.deepEqual(response.payload.data.learningPreferences, preferences);
   assert.equal(learningPreferencesSchema.safeParse({ ...preferences, edgeEnglishSpeechRate: 2 }).success, false);
+  assert.equal(learningPreferencesSchema.safeParse({ ...preferences, edgeVietnameseVoice: 'en-US-GuyNeural' }).success, false);
 });
 
 test('account listing excludes admin users at the database query', async () => {

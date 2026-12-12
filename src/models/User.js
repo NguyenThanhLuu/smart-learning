@@ -43,6 +43,8 @@ const userSchema = new mongoose.Schema(
     learningPreferences: {
       edgeEnglishSpeechRate: { type: Number, min: 0, max: 1.5, default: 1 },
       edgeVietnameseSpeechRate: { type: Number, min: 0, max: 1.5, default: 1 },
+      edgeEnglishVoice: { type: String, enum: ['en-US-AriaNeural', 'en-US-JennyNeural', 'en-US-GuyNeural', 'en-US-ChristopherNeural'], default: 'en-US-AriaNeural' },
+      edgeVietnameseVoice: { type: String, enum: ['vi-VN-HoaiMyNeural', 'vi-VN-NamMinhNeural'], default: 'vi-VN-HoaiMyNeural' },
       nativeLanguage: { type: String, enum: ['vi', 'es', 'fr', 'de', 'pt', 'ja', 'ko', 'zh', 'th', 'id', 'ar', 'hi'], default: 'vi' },
     },
     tokenVersion: {

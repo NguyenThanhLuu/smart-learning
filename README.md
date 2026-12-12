@@ -62,7 +62,7 @@ Sau khi lưu từ mới hoặc đổi tên từ, frontend gọi `POST /api/vocab
 
 Khi nhấn loa, frontend kiểm tra cache âm trên thiết bị, rồi gọi `GET /api/vocabulary/:id/speech` để lấy bản lưu trong MongoDB. Nếu chưa có hoặc lần đọc gặp lỗi mạng, frontend gọi `POST /api/vocabulary/:id/speech`; backend kiểm tra bản lưu một lần nữa trước khi tạo âm. Âm nhận từ GET hoặc POST được phát ngay và lưu vào cache thiết bị với đúng MIME type. Chỉ dùng giọng trình duyệt khi không lấy hoặc tạo được âm từ cả ba nguồn; giọng trình duyệt không được lưu. BE kiểm tra quyền sở hữu từ trước khi đọc, tạo hoặc lưu âm; từ bị xóa thì âm tương ứng cũng bị xóa.
 
-Edge TTS xuất MP3 mono 24 kHz, 96 kbps. Âm Edge cũ chưa ghi định dạng 96 kbps không được trả từ MongoDB; khi người dùng nhấn loa, backend tạo lại và lưu bản mới nếu có nguồn âm hợp lệ. Cache âm từ vựng trên thiết bị dùng phiên bản `v3` để không phát lại bản Edge 48 kbps cũ. Bản Gemini WAV cũ trong MongoDB vẫn được dùng trực tiếp.
+Edge TTS xuất MP3 mono 24 kHz, 96 kbps. Âm Edge cũ chưa ghi định dạng 96 kbps không được trả từ MongoDB; khi người dùng nhấn loa, backend tạo lại và lưu bản mới nếu có nguồn âm hợp lệ. Người dùng chọn giọng Edge tiếng Anh hoặc tiếng Việt trong Learning settings; lựa chọn được lưu theo tài khoản. Âm Edge đã lưu chỉ được dùng khi khớp giọng đã chọn, còn âm Gemini WAV không phụ thuộc lựa chọn giọng Edge. Cache âm từ vựng trên thiết bị dùng phiên bản `v4` và khóa theo giọng để không phát lại giọng Edge cũ. Bản Gemini WAV cũ trong MongoDB vẫn được dùng trực tiếp.
 
 ## Import dữ liệu cũ
 
@@ -80,7 +80,7 @@ an toàn nếu dữ liệu nguồn có trường `id`.
 
 - `POST /api/auth/code`
 - `GET|POST /api/articles`
-- Khi tạo bài, API chia văn bản thường thành các đoạn có timestamp, tối đa 100 từ mỗi đoạn. Transcript đã có mốc thời gian dùng các mốc gốc.
+- Khi tạo bài, API chia văn bản thường thành các đoạn có timestamp, tối đa 65 từ mỗi đoạn. Transcript đã có mốc thời gian dùng các mốc gốc.
 - `GET /api/articles?view=summary` trả thông tin danh sách và tối đa 1.200 ký tự xem trước mỗi bài.
 - `GET|PATCH|DELETE /api/articles/:id`
 - `GET /api/articles/:id/translation` dành cho admin và người dùng được cấp quyền dịch toàn bài; trả bản dịch đã lưu, vị trí cần dịch tiếp và tổng số phần. Khi `nextCursor` là `null`, bản dịch đã hoàn chỉnh và không cần gọi Gemini.
@@ -95,7 +95,7 @@ Phần đọc toàn bài có thể nối một câu bị tách bởi hai hoặc 
 
 Frontend gửi `X-Native-Language` (mặc định `vi`) để chọn ngôn ngữ giải nghĩa, dịch bài và phản hồi gia sư. Backend chỉ nhận các mã ngôn ngữ đã hỗ trợ; bản dịch toàn bài lưu riêng theo ngôn ngữ. TTS thử hai model Gemini rồi Edge; nếu cả ba lỗi hoặc âm không hợp lệ, frontend chuyển sang giọng trình duyệt.
 
-TTS đọc bài nhận diện tiếng Việt hoặc tiếng Anh từ nội dung bài và gửi hướng dẫn phát âm tương ứng cho Gemini; Edge dùng giọng `vi-VN-HoaiMyNeural` hoặc `en-US-AriaNeural`. Giọng dự phòng của trình duyệt dùng `vi-VN` hoặc `en-US` theo ngôn ngữ bài.
+TTS đọc bài nhận diện tiếng Việt hoặc tiếng Anh từ nội dung bài và gửi hướng dẫn phát âm tương ứng cho Gemini; Edge dùng giọng tiếng Việt hoặc tiếng Anh đã chọn trong Learning settings, mặc định là `vi-VN-HoaiMyNeural` và `en-US-AriaNeural`. Giọng dự phòng của trình duyệt dùng `vi-VN` hoặc `en-US` theo ngôn ngữ bài.
 
 Các endpoint Gemini ghi `Gemini token usage` trong log backend theo loại thao tác, model và số token đầu vào, đầu ra, suy luận, tổng cộng khi API trả `usageMetadata`. Log không chứa nội dung bài, prompt hoặc API key. Các thao tác AI hiện giới hạn 60 request/phút cho mỗi tài khoản; hạn mức Gemini thực tế được áp dụng cho toàn bộ project Google.
 - `GET|POST /api/vocabulary`

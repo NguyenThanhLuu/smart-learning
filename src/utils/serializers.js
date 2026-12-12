@@ -26,6 +26,8 @@ export function serializeUser(user) {
     learningPreferences: {
       edgeEnglishSpeechRate: value.learningPreferences?.edgeEnglishSpeechRate ?? 1,
       edgeVietnameseSpeechRate: value.learningPreferences?.edgeVietnameseSpeechRate ?? 1,
+      edgeEnglishVoice: value.learningPreferences?.edgeEnglishVoice ?? 'en-US-AriaNeural',
+      edgeVietnameseVoice: value.learningPreferences?.edgeVietnameseVoice ?? 'vi-VN-HoaiMyNeural',
       nativeLanguage: value.learningPreferences?.nativeLanguage ?? 'vi',
     },
     permissions: {

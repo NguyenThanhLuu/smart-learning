@@ -107,6 +107,20 @@ test('older 48 kbps Edge audio is regenerated instead of reused', async () => {
   }
 });
 
+test('a saved Edge word is not reused for a different selected reader', async () => {
+  const mp3 = Buffer.from('ID3saved-audio');
+  const find = mock.method(VocabularySpeech, 'findOne', () => ({
+    select: async () => ({ audio: mp3, mimeType: 'audio/mpeg', edgeFormat: EDGE_OUTPUT_FORMAT,
+      edgeVoice: 'en-US-AriaNeural' }),
+  }));
+  try {
+    assert.equal(await getCachedVocabularySpeech(word, 'en-US-GuyNeural'), null);
+    assert.deepEqual(await getCachedVocabularySpeech(word, 'en-US-AriaNeural'), { audio: mp3, mimeType: 'audio/mpeg' });
+  } finally {
+    find.mock.restore();
+  }
+});
+
 test('new Edge MP3 is saved for only the requested vocabulary and user', async (context) => {
   const previousKey = process.env.GEMINI_API_KEY;
   const previousEdge = process.env.EDGE_TTS_ENABLED;
@@ -122,13 +136,17 @@ test('new Edge MP3 is saved for only the requested vocabulary and user', async (
   context.mock.method(VocabularySpeech, 'findOne', () => ({ select: async () => null }));
   context.mock.method(Vocabulary, 'findOne', () => ({ select: async () => ({ name: word.name }) }));
   const save = context.mock.method(VocabularySpeech, 'updateOne', async () => ({}));
-  context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () { yield mp3; });
-  assert.deepEqual(await generateVocabularySpeech(word), { audio: mp3, mimeType: 'audio/mpeg' });
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    assert.equal(this.voice, 'en-US-GuyNeural');
+    yield mp3;
+  });
+  assert.deepEqual(await generateVocabularySpeech(word, 'en-US-GuyNeural'), { audio: mp3, mimeType: 'audio/mpeg' });
   const [filter, update] = save.mock.calls[0].arguments;
   assert.deepEqual(filter, { vocabulary: word._id, user: word.user });
   assert.deepEqual(update.$set.audio, mp3);
   assert.equal(update.$set.mimeType, 'audio/mpeg');
   assert.equal(update.$set.edgeFormat, EDGE_OUTPUT_FORMAT);
+  assert.equal(update.$set.edgeVoice, 'en-US-GuyNeural');
 });
 
 test('a second device receives saved MP3 from the owned vocabulary endpoint', async (context) => {

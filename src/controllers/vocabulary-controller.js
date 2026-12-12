@@ -3,6 +3,7 @@ import { VocabularySpeech } from '../models/VocabularySpeech.js';
 import { ApiError } from '../utils/api-error.js';
 import { serializeVocabulary } from '../utils/serializers.js';
 import { generateVocabularySpeech, getCachedVocabularySpeech, vocabularySpeechHash } from '../utils/vocabulary-speech.js';
+import { resolveEdgeVoice } from '../utils/edge-speech.js';
 
 export async function listVocabulary(request, response) {
   const vocabulary = await Vocabulary.find({ user: request.user._id }).sort({
@@ -100,7 +101,8 @@ export async function getVocabularySpeech(request, response) {
   if (typeof request.query.text === 'string' && vocabularySpeechHash(request.query.text) !== vocabularySpeechHash(vocabulary.name)) {
     return response.status(204).end();
   }
-  const speech = await getCachedVocabularySpeech(vocabulary);
+  const voice = resolveEdgeVoice('en-US', request.query.voice || request.user.learningPreferences?.edgeEnglishVoice);
+  const speech = await getCachedVocabularySpeech(vocabulary, voice);
   if (!speech) return response.status(204).end();
   response.type(speech.mimeType).send(speech.audio);
 }
@@ -112,7 +114,8 @@ export async function createVocabularySpeech(request, response) {
   if (typeof request.body?.text === 'string' && vocabularySpeechHash(request.body.text) !== vocabularySpeechHash(vocabulary.name)) {
     return response.status(204).end();
   }
-  const speech = await generateVocabularySpeech(vocabulary);
+  const voice = resolveEdgeVoice('en-US', request.body?.voice || request.user.learningPreferences?.edgeEnglishVoice);
+  const speech = await generateVocabularySpeech(vocabulary, voice);
   if (!speech) return response.status(204).end();
   response.type(speech.mimeType).send(speech.audio);
 }

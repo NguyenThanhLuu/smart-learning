@@ -7,6 +7,7 @@ const vocabularySpeechSchema = new mongoose.Schema({
   audio: { type: Buffer, required: true },
   mimeType: { type: String, enum: ['audio/wav', 'audio/mpeg'], default: 'audio/wav' },
   edgeFormat: { type: String },
+  edgeVoice: { type: String },
 }, { timestamps: true });
 
 export const VocabularySpeech = mongoose.model('VocabularySpeech', vocabularySpeechSchema);

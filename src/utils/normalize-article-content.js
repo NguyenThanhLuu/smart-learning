@@ -1,4 +1,4 @@
-const MAX_WORDS_PER_SEGMENT = 100;
+const MAX_WORDS_PER_SEGMENT = 65;
 const TIMESTAMP_LINE = /^[\t ]*(\d{1,3}:(?:[0-5]\d:)?[0-5]\d)([^\r\n]*)/gm;
 const CLOCK_SUFFIX = /^[\t ]*[ap]\.?m\b/i;
 const COPIED_DURATION =

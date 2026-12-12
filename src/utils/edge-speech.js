@@ -3,15 +3,20 @@ import { EdgeTTS } from 'node-edge-tts';
 import { isValidSpeechAudio, MP3_MIME_TYPE } from './speech-audio.js';
 
 export const EDGE_OUTPUT_FORMAT = 'audio-24khz-96kbitrate-mono-mp3';
-const EDGE_VOICES = {
-  'en-US': 'en-US-AriaNeural',
-  'vi-VN': 'vi-VN-HoaiMyNeural',
+export const EDGE_VOICES = {
+  'en-US': ['en-US-AriaNeural', 'en-US-JennyNeural', 'en-US-GuyNeural', 'en-US-ChristopherNeural'],
+  'vi-VN': ['vi-VN-HoaiMyNeural', 'vi-VN-NamMinhNeural'],
 };
 
-export async function requestEdgeSpeech({ text, language, timeoutMs, maxBytes, signal }) {
+export function resolveEdgeVoice(language, voice) {
+  const choices = EDGE_VOICES[language] || EDGE_VOICES['en-US'];
+  return choices.includes(voice) ? voice : choices[0];
+}
+
+export async function requestEdgeSpeech({ text, language, voice, timeoutMs, maxBytes, signal }) {
   const tts = new EdgeTTS({
     lang: language,
-    voice: EDGE_VOICES[language] || EDGE_VOICES['en-US'],
+    voice: resolveEdgeVoice(language, voice),
     outputFormat: EDGE_OUTPUT_FORMAT,
     timeout: timeoutMs,
   });

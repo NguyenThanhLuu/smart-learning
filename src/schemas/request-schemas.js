@@ -30,6 +30,8 @@ export const userAccountSchema = z
 export const learningPreferencesSchema = z.object({
   edgeEnglishSpeechRate: z.number().finite().min(0).max(1.5),
   edgeVietnameseSpeechRate: z.number().finite().min(0).max(1.5),
+  edgeEnglishVoice: z.enum(['en-US-AriaNeural', 'en-US-JennyNeural', 'en-US-GuyNeural', 'en-US-ChristopherNeural']).optional(),
+  edgeVietnameseVoice: z.enum(['vi-VN-HoaiMyNeural', 'vi-VN-NamMinhNeural']).optional(),
   nativeLanguage: z.enum(['vi', 'es', 'fr', 'de', 'pt', 'ja', 'ko', 'zh', 'th', 'id', 'ar', 'hi']),
 });
 
@@ -78,6 +80,7 @@ export const userPermissionsSchema = z.object({
 export const speechSchema = z.object({
   text: z.string().trim().min(1).max(1200),
   language: z.enum(['en-US', 'vi-VN']).optional(),
+  voice: z.enum(['en-US-AriaNeural', 'en-US-JennyNeural', 'en-US-GuyNeural', 'en-US-ChristopherNeural', 'vi-VN-HoaiMyNeural', 'vi-VN-NamMinhNeural']).optional(),
 });
 
 export const articleSpeechSchema = speechSchema.extend({

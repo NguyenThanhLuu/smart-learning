@@ -1,7 +1,7 @@
 import { Article } from '../models/Article.js';
 import { articleContainsNarrationText } from '../utils/article-narration-source.js';
 import { detectSpeechLanguage } from '../utils/speech-language.js';
-import { requestEdgeSpeech } from '../utils/edge-speech.js';
+import { requestEdgeSpeech, resolveEdgeVoice } from '../utils/edge-speech.js';
 import { WAV_MIME_TYPE } from '../utils/speech-audio.js';
 import { ApiError } from '../utils/api-error.js';
 
@@ -71,6 +71,7 @@ async function requestSpeech({ key, model, text, language, signal, timeoutMs, at
 async function generateSpeechAudio(request, { article = false } = {}) {
   const key = process.env.GEMINI_API_KEY?.trim();
   const language = request.speechLanguage || request.body.language || detectSpeechLanguage(request.body.text);
+  const voice = resolveEdgeVoice(language, request.body.voice || request.user?.learningPreferences?.[language === 'vi-VN' ? 'edgeVietnameseVoice' : 'edgeEnglishVoice']);
   let quotaFailures = 0;
   if (key) {
     for (const model of getSpeechModels()) {
@@ -92,6 +93,7 @@ async function generateSpeechAudio(request, { article = false } = {}) {
         const speech = await requestEdgeSpeech({
           text: request.body.text,
           language,
+          voice,
           signal: request.signal,
           timeoutMs: article ? ARTICLE_EDGE_ATTEMPT_MS : SHORT_EDGE_ATTEMPT_MS,
           maxBytes: article ? MAX_ARTICLE_AUDIO_BYTES : MAX_SHORT_AUDIO_BYTES,
@@ -129,8 +131,8 @@ export async function generateSpeech(request, response) {
   response.json({ data: speech });
 }
 
-export function generateShortSpeechAudio(text) {
-  return generateSpeechAudio({ body: { text }, speechLanguage: 'en-US' });
+export function generateShortSpeechAudio(text, voice) {
+  return generateSpeechAudio({ body: { text, voice }, speechLanguage: 'en-US' });
 }
 
 export async function generateArticleSpeech(request, response) {

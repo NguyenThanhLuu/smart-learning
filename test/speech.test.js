@@ -290,7 +290,7 @@ test('Edge TTS is the third source and returns MP3 after both Gemini models fail
   });
 });
 
-test('article narration uses a Vietnamese Edge voice and does not save MP3', async (context) => {
+test('article narration uses the selected Vietnamese Edge voice and does not save MP3', async (context) => {
   process.env.EDGE_TTS_ENABLED = 'true';
   const previous = process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_API_KEY;
@@ -303,12 +303,12 @@ test('article narration uses a Vietnamese Edge voice and does not save MP3', asy
   context.mock.method(ArticleNarrationChunk, 'create', () => assert.fail('Article audio must not be saved to MongoDB'));
   context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
     assert.equal(this.lang, 'vi-VN');
-    assert.equal(this.voice, 'vi-VN-HoaiMyNeural');
+    assert.equal(this.voice, 'vi-VN-NamMinhNeural');
     yield Buffer.from('ID3vietnamese');
   });
   const response = { json(payload) { this.payload = payload; } };
   await generateArticleSpeech({
-    params: { id: 'article-id' }, user: { _id: 'learner-id' }, body: { text: 'Xin chào thế giới.' },
+    params: { id: 'article-id' }, user: { _id: 'learner-id' }, body: { text: 'Xin chào thế giới.', voice: 'vi-VN-NamMinhNeural' },
   }, response);
   assert.equal(response.payload.data.mimeType, 'audio/mpeg');
 });
