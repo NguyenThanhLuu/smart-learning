@@ -38,7 +38,7 @@ export async function loginWithCode(request, response) {
   const signedInUser = await User.findOneAndUpdate(
     { _id: user._id, isActive: { $ne: false } },
     { $inc: { tokenVersion: 1 }, $set: { lastSeenAt: new Date() } },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
   if (!signedInUser) throw new ApiError(403, 'This account is inactive.', undefined, 'ACCOUNT_INACTIVE');
   sendSession(response, signedInUser);

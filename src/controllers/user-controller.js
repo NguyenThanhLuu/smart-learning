@@ -98,7 +98,7 @@ async function updateUserAccountStatus(request, response, isActive) {
       $set: { isActive },
       $inc: { tokenVersion: 1 },
     },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
 
   if (!user) {
@@ -127,7 +127,7 @@ export async function updateUserPermissions(request, response) {
       'permissions.fullArticleTranslation': fullArticleTranslation,
       ...(articleReadAloud === undefined ? {} : { 'permissions.articleReadAloud': articleReadAloud }),
     } },
-    { new: true, runValidators: true },
+    { returnDocument: 'after', runValidators: true },
   );
   if (!user) throw new ApiError(404, 'Account not found.');
   response.json({ data: serializeUser(user) });

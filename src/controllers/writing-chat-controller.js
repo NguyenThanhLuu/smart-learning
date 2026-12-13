@@ -159,7 +159,7 @@ async function saveWritingTurn(session, userId, text, tutorMessage, response) {
       $push: { messages: { $each: [{ role: 'user', text }, { role: 'assistant', ...tutorMessage }], $slice: -200 } },
       $inc: { revision: 1 },
     },
-    { new: true, runValidators: true },
+    { returnDocument: 'after', runValidators: true },
   );
   if (!updated) throw new ApiError(409, 'This conversation changed. Reload it and try again.');
   response.json({ data: serializeSession(updated, true) });

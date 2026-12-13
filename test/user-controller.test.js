@@ -24,6 +24,7 @@ test('saves validated learning preferences on the authenticated account', async 
   const preferences = learningPreferencesSchema.parse({
     edgeEnglishSpeechRate: 0.75, edgeVietnameseSpeechRate: 1.2, nativeLanguage: 'fr',
     edgeEnglishVoice: 'en-US-GuyNeural', edgeVietnameseVoice: 'vi-VN-NamMinhNeural',
+    backgroundMusicEnabled: true, backgroundMusicVolume: 0.35,
   });
   const user = { _id: new mongoose.Types.ObjectId(), name: 'Learner', role: 'user',
     async save() { this.saved = true; } };
@@ -114,7 +115,7 @@ test('deactivation targets only non-admin users and revokes current tokens', asy
       $set: { isActive: false },
       $inc: { tokenVersion: 1 },
     });
-    assert.deepEqual(receivedOptions, { new: true, runValidators: true });
+    assert.deepEqual(receivedOptions, { returnDocument: 'after', runValidators: true });
     assert.equal(response.payload.data.isActive, false);
   } finally {
     User.findOneAndUpdate = originalFindOneAndUpdate;

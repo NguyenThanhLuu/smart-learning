@@ -30,7 +30,7 @@ test('new sign-in replaces the previous device session atomically', async (conte
     assert.deepEqual(filter, { _id: 'user-id', isActive: { $ne: false } });
     assert.deepEqual(update.$inc, { tokenVersion: 1 });
     assert.ok(update.$set.lastSeenAt instanceof Date);
-    assert.equal(options.new, true);
+    assert.equal(options.returnDocument, 'after');
     return { ...user, tokenVersion: 3 };
   });
   const response = responseRecorder();

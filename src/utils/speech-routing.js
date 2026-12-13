@@ -14,7 +14,7 @@ export async function orderSpeechModels(models) {
     const state = await SpeechRoutingState.findOneAndUpdate(
       { _id: ROUTING_ID },
       { $inc: { sequence: 1 } },
-      { upsert: true, new: true, lean: true },
+      { upsert: true, returnDocument: 'after', lean: true },
     );
     sequence = state.sequence;
     blockedUntil = state.blockedUntil || {};

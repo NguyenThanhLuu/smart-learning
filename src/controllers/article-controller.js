@@ -75,7 +75,7 @@ export async function updateArticle(request, response) {
   const article = await Article.findOneAndUpdate(
     { _id: request.params.id, user: request.user._id },
     { highlightTo: request.body.highlightTo },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
 
   if (!article) {

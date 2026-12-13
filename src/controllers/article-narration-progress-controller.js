@@ -33,7 +33,7 @@ export async function clearArticleNarrationProgress(request, response) {
   const article = await Article.findOneAndUpdate(
     { _id: request.params.id, user: request.user._id },
     { $unset: { narrationProgress: 1 } },
-    { new: true },
+    { returnDocument: 'after' },
   );
   if (!article) throw new ApiError(404, 'Article could not be loaded.');
   response.json({ data: { narrationProgress: null } });

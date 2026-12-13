@@ -29,6 +29,8 @@ export function serializeUser(user) {
       edgeEnglishVoice: value.learningPreferences?.edgeEnglishVoice ?? 'en-US-AriaNeural',
       edgeVietnameseVoice: value.learningPreferences?.edgeVietnameseVoice ?? 'vi-VN-HoaiMyNeural',
       nativeLanguage: value.learningPreferences?.nativeLanguage ?? 'vi',
+      backgroundMusicEnabled: value.learningPreferences?.backgroundMusicEnabled ?? false,
+      backgroundMusicVolume: value.learningPreferences?.backgroundMusicVolume ?? 0.2,
     },
     permissions: {
       writingTutor: value.role === 'admin' || value.permissions?.writingTutor === true,

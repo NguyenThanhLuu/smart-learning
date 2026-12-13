@@ -1,6 +1,11 @@
 import { Router } from 'express';
 
 import {
+  completeBackgroundMusicUpload, deleteBackgroundMusic, getBackgroundMusic,
+  getBackgroundMusicChunk, startBackgroundMusicUpload, uploadBackgroundMusicChunk,
+} from '../controllers/background-music-controller.js';
+
+import {
   activateUserAccount,
   createUser,
   deactivateUserAccount,
@@ -19,6 +24,12 @@ const router = Router();
 
 router.get('/', requireRole('admin'), asyncHandler(listUserAccounts));
 router.get('/me', asyncHandler(getCurrentUser));
+router.get('/me/background-music', asyncHandler(getBackgroundMusic));
+router.post('/me/background-music/upload', asyncHandler(startBackgroundMusicUpload));
+router.put('/me/background-music/upload/:trackId/:index', asyncHandler(uploadBackgroundMusicChunk));
+router.post('/me/background-music/upload/:trackId/complete', asyncHandler(completeBackgroundMusicUpload));
+router.get('/me/background-music/:trackId/chunks/:index', asyncHandler(getBackgroundMusicChunk));
+router.delete('/me/background-music', asyncHandler(deleteBackgroundMusic));
 router.patch('/me/learning-preferences', validateBody(learningPreferencesSchema), asyncHandler(updateLearningPreferences));
 router.patch(
   '/me',

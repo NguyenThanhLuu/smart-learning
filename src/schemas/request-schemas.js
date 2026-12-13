@@ -33,6 +33,8 @@ export const learningPreferencesSchema = z.object({
   edgeEnglishVoice: z.enum(['en-US-AriaNeural', 'en-US-JennyNeural', 'en-US-GuyNeural', 'en-US-ChristopherNeural']).optional(),
   edgeVietnameseVoice: z.enum(['vi-VN-HoaiMyNeural', 'vi-VN-NamMinhNeural']).optional(),
   nativeLanguage: z.enum(['vi', 'es', 'fr', 'de', 'pt', 'ja', 'ko', 'zh', 'th', 'id', 'ar', 'hi']),
+  backgroundMusicEnabled: z.boolean().optional(),
+  backgroundMusicVolume: z.number().finite().min(0).max(1).optional(),
 });
 
 export const createArticleSchema = z.object({

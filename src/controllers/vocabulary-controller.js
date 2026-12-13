@@ -61,7 +61,7 @@ export async function updateVocabulary(request, response) {
   const vocabulary = await Vocabulary.findOneAndUpdate(
     { _id: request.params.id, user: request.user._id },
     updates,
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
 
   if (!vocabulary) {

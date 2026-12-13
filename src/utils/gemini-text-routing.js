@@ -22,7 +22,7 @@ export async function orderGeminiTextModels(models) {
     const state = await GeminiTextRoutingState.findOneAndUpdate(
       { _id: ROUTING_ID },
       { $inc: { sequence: 1 } },
-      { upsert: true, new: true, lean: true, maxTimeMS: 1000 },
+      { upsert: true, returnDocument: 'after', lean: true, maxTimeMS: 1000 },
     );
     return chooseGeminiTextOrder(models, state.sequence, state.blockedUntil);
   } catch (error) {
