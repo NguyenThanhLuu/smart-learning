@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { EdgeTTS } from 'node-edge-tts';
+
+import { Article } from '../src/models/Article.js';
+import { ArticleTranslationChunk } from '../src/models/ArticleTranslationChunk.js';
+import { getSavedArticleTranslation } from '../src/controllers/article-ai-controller.js';
+import { saveTranslatedNarrationProgress } from '../src/controllers/article-narration-progress-controller.js';
+import { generateTranslatedArticleSpeech } from '../src/controllers/speech-controller.js';
+
+test('translation listening position is saved separately and returned with the completed translation', async (context) => {
+  const article = {
+    title: 'History', content: 'Singapore became independent.',
+    narrationProgress: { text: 'Singapore became independent.' },
+    async save() {},
+  };
+  context.mock.method(Article, 'findOne', async () => article);
+  context.mock.method(ArticleTranslationChunk, 'find', async () => [{ cursor: 0, text: 'Singapore trở thành độc lập.' }]);
+  const request = {
+    params: { id: 'article-1' }, user: { _id: 'user-1', role: 'admin' },
+    body: { queueIndex: 0, text: 'Singapore trở thành độc lập.', offsetSeconds: 2.5, segmentIndex: 0 },
+  };
+  const response = { json(payload) { this.payload = payload; } };
+
+  await saveTranslatedNarrationProgress(request, response);
+  assert.equal(article.translatedNarrationProgress.offsetSeconds, 2.5);
+  assert.equal(article.narrationProgress.text, 'Singapore became independent.');
+  await getSavedArticleTranslation(request, response);
+  assert.equal(response.payload.data.narrationProgress.offsetSeconds, 2.5);
+  assert.equal(response.payload.data.text, 'Singapore trở thành độc lập.');
+  await assert.rejects(
+    generateTranslatedArticleSpeech({ ...request, body: { text: 'Unrelated text' } }, response),
+    { statusCode: 400 },
+  );
+});
+
+test('completed native-language translation uses only its Edge voice', async (context) => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  context.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  });
+  context.mock.method(Article, 'findOne', async () => ({ title: 'History', content: 'Singapore became independent.' }));
+  context.mock.method(ArticleTranslationChunk, 'find', async () => [{ cursor: 0, text: 'Singapur se independizó.' }]);
+  context.mock.method(globalThis, 'fetch', () => assert.fail('Translated article audio must not call Gemini'));
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    assert.equal(this.lang, 'es-ES');
+    assert.equal(this.voice, 'es-ES-ElviraNeural');
+    yield Buffer.from('ID3spanish');
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  await generateTranslatedArticleSpeech({
+    params: { id: 'article-1' }, user: { _id: 'user-1', role: 'admin' },
+    headers: { 'x-native-language': 'es' }, body: { text: 'Singapur se independizó.' },
+  }, response);
+  assert.equal(response.payload.data.mimeType, 'audio/mpeg');
+});

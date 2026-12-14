@@ -6,6 +6,17 @@ export const EDGE_OUTPUT_FORMAT = 'audio-24khz-96kbitrate-mono-mp3';
 export const EDGE_VOICES = {
   'en-US': ['en-US-AriaNeural', 'en-US-JennyNeural', 'en-US-GuyNeural', 'en-US-ChristopherNeural'],
   'vi-VN': ['vi-VN-HoaiMyNeural', 'vi-VN-NamMinhNeural'],
+  'es-ES': ['es-ES-ElviraNeural'],
+  'fr-FR': ['fr-FR-DeniseNeural'],
+  'de-DE': ['de-DE-KatjaNeural'],
+  'pt-BR': ['pt-BR-FranciscaNeural'],
+  'ja-JP': ['ja-JP-NanamiNeural'],
+  'ko-KR': ['ko-KR-SunHiNeural'],
+  'zh-CN': ['zh-CN-XiaoxiaoNeural'],
+  'th-TH': ['th-TH-PremwadeeNeural'],
+  'id-ID': ['id-ID-GadisNeural'],
+  'ar-SA': ['ar-SA-ZariyahNeural'],
+  'hi-IN': ['hi-IN-SwaraNeural'],
 };
 
 export function resolveEdgeVoice(language, voice) {

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { Article } from '../models/Article.js';
+import { getCompleteTranslatedArticle } from './article-ai-controller.js';
 import { articleContainsNarrationText } from '../utils/article-narration-source.js';
 import { ApiError } from '../utils/api-error.js';
 
@@ -33,6 +34,30 @@ export async function clearArticleNarrationProgress(request, response) {
   const article = await Article.findOneAndUpdate(
     { _id: request.params.id, user: request.user._id },
     { $unset: { narrationProgress: 1 } },
+    { returnDocument: 'after' },
+  );
+  if (!article) throw new ApiError(404, 'Article could not be loaded.');
+  response.json({ data: { narrationProgress: null } });
+}
+
+export async function saveTranslatedNarrationProgress(request, response) {
+  const { article, text: translation } = await getCompleteTranslatedArticle(request);
+  const text = request.body.text.replace(/\s+/gu, ' ');
+  if (!translation.replace(/\s+/gu, ' ').includes(text)) {
+    throw new ApiError(400, 'The listening position must belong to the saved translation.');
+  }
+  article.translatedNarrationProgress = {
+    ...request.body, text,
+    sourceHash: createHash('sha256').update(translation).digest('hex'),
+  };
+  await article.save();
+  response.json({ data: { ...request.body, text } });
+}
+
+export async function clearTranslatedNarrationProgress(request, response) {
+  const article = await Article.findOneAndUpdate(
+    { _id: request.params.id, user: request.user._id },
+    { $unset: { translatedNarrationProgress: 1 } },
     { returnDocument: 'after' },
   );
   if (!article) throw new ApiError(404, 'Article could not be loaded.');

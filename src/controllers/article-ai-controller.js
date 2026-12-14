@@ -79,7 +79,7 @@ async function requestGemini(prompt, stream, signal, operation, plainText = fals
   });
 }
 
-async function getFullTranslationContext(request) {
+export async function getFullTranslationContext(request) {
   const article = await Article.findOne({
     _id: request.params.id,
     user: request.user._id,
@@ -97,11 +97,24 @@ async function getFullTranslationContext(request) {
   return { article, chunks, sourceHash, language };
 }
 
+export async function getCompleteTranslatedArticle(request) {
+  const context = await getFullTranslationContext(request);
+  const parts = await ArticleTranslationChunk.find({
+    article: request.params.id, user: request.user._id, sourceHash: context.sourceHash,
+  });
+  const byCursor = new Map(parts.map((part) => [part.cursor, part.text?.trim()]));
+  const translatedParts = context.chunks.map((_, index) => byCursor.get(index));
+  if (translatedParts.some((part) => !part)) {
+    throw new ApiError(409, 'Finish translating the article before listening.');
+  }
+  return { ...context, text: translatedParts.join(' ') };
+}
+
 export async function getSavedArticleTranslation(request, response) {
   if (request.user?.role !== 'admin' && request.user?.permissions?.fullArticleTranslation !== true) {
     throw new ApiError(403, 'You do not have permission for this action.');
   }
-  const { chunks, sourceHash } = await getFullTranslationContext(request);
+  const { article, chunks, sourceHash } = await getFullTranslationContext(request);
   const savedParts = await ArticleTranslationChunk.find({
     article: request.params.id,
     user: request.user._id,
@@ -112,10 +125,19 @@ export async function getSavedArticleTranslation(request, response) {
   while (translatedParts.length < chunks.length && byCursor.get(translatedParts.length)?.trim()) {
     translatedParts.push(byCursor.get(translatedParts.length).trim());
   }
+  const translationText = translatedParts.join(' ');
+  const progress = translatedParts.length === chunks.length && translationText
+    ? article.translatedNarrationProgress : null;
+  const translationHash = createHash('sha256').update(translationText).digest('hex');
   response.json({ data: {
-    text: translatedParts.join(' '),
+    text: translationText,
     nextCursor: translatedParts.length === chunks.length ? null : translatedParts.length,
     totalChunks: chunks.length,
+    ...(translatedParts.length === chunks.length ? { narrationProgress: progress?.sourceHash === translationHash
+      ? { queueIndex: progress.queueIndex, text: progress.text, offsetSeconds: progress.offsetSeconds,
+        ...(progress.segmentIndex != null ? { segmentIndex: progress.segmentIndex } : {}),
+        ...(progress.audioStartSegmentIndex != null ? { audioStartSegmentIndex: progress.audioStartSegmentIndex } : {}) }
+      : null } : {}),
   } });
 }
 

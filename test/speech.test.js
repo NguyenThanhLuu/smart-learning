@@ -193,6 +193,12 @@ test('short speech tries the second model after a nontransient model error', asy
 });
 
 test('full article narration requires permission and owned article text', async (context) => {
+  const previousEdge = process.env.EDGE_TTS_ENABLED;
+  process.env.EDGE_TTS_ENABLED = 'true';
+  context.after(() => {
+    if (previousEdge === undefined) delete process.env.EDGE_TTS_ENABLED;
+    else process.env.EDGE_TTS_ENABLED = previousEdge;
+  });
   let denied;
   requireFeature('articleReadAloud')({ user: { role: 'user', permissions: {} } }, {}, (error) => { denied = error; });
   assert.equal(denied.statusCode, 403);
@@ -216,20 +222,26 @@ test('full article narration requires permission and owned article text', async 
     if (previous === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = previous;
   });
-  const audio = Buffer.from('RIFFsample').toString('base64');
-  context.mock.method(globalThis, 'fetch', async () => Response.json({
-    steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio }] }],
-  }));
+  context.mock.method(globalThis, 'fetch', () => assert.fail('Full article audio must not call Gemini'));
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    assert.equal(this.voice, 'en-US-AriaNeural');
+    yield Buffer.from('ID3article');
+  });
   const response = { json(payload) { this.payload = payload; } };
   await generateArticleSpeech({
     params: { id: 'article-id' }, user: { _id: 'learner-id' }, body: { text: 'Hello there.' },
   }, response);
-  assert.equal(response.payload.data.mimeType, 'audio/wav');
-  assert.equal(response.payload.data.audio, audio);
+  assert.equal(response.payload.data.mimeType, 'audio/mpeg');
+  assert.equal(response.payload.data.audio, Buffer.from('ID3article').toString('base64'));
 });
 
 test('article narration accepts text across timestamps without saving audio', async (context) => {
-  const audio = Buffer.from('RIFFsample').toString('base64');
+  const previousEdge = process.env.EDGE_TTS_ENABLED;
+  process.env.EDGE_TTS_ENABLED = 'true';
+  context.after(() => {
+    if (previousEdge === undefined) delete process.env.EDGE_TTS_ENABLED;
+    else process.env.EDGE_TTS_ENABLED = previousEdge;
+  });
   context.mock.method(Article, 'findOne', async () => ({
     _id: 'article-id',
     content: '0:00\tI would say\n0:04\tthis is continuous. Next sentence.',
@@ -242,15 +254,16 @@ test('article narration accepts text across timestamps without saving audio', as
     if (previous === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = previous;
   });
-  context.mock.method(globalThis, 'fetch', async () => Response.json({
-    steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio }] }],
-  }));
+  context.mock.method(globalThis, 'fetch', () => assert.fail('Full article audio must not call Gemini'));
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    yield Buffer.from('ID3article');
+  });
   const response = { json(payload) { this.payload = payload; } };
   await generateArticleSpeech({
     params: { id: 'article-id' }, user: { _id: 'learner-id' },
     body: { text: 'I would say this is continuous.' },
   }, response);
-  assert.equal(response.payload.data.audio, audio);
+  assert.equal(response.payload.data.audio, Buffer.from('ID3article').toString('base64'));
 });
 
 test('cache-only article audio lookup does not call Gemini on a miss', async (context) => {

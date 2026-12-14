@@ -1,13 +1,13 @@
 import { Article } from '../models/Article.js';
+import { getCompleteTranslatedArticle } from './article-ai-controller.js';
 import { articleContainsNarrationText } from '../utils/article-narration-source.js';
 import { detectSpeechLanguage } from '../utils/speech-language.js';
-import { requestEdgeSpeech, resolveEdgeVoice } from '../utils/edge-speech.js';
+import { EDGE_VOICES, requestEdgeSpeech, resolveEdgeVoice } from '../utils/edge-speech.js';
 import { WAV_MIME_TYPE } from '../utils/speech-audio.js';
 import { ApiError } from '../utils/api-error.js';
 
 const SPEECH_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const SHORT_SPEECH_ATTEMPT_MS = 7_000;
-const ARTICLE_SPEECH_ATTEMPT_MS = 12_000;
 const SHORT_EDGE_ATTEMPT_MS = 5_000;
 const ARTICLE_EDGE_ATTEMPT_MS = 12_000;
 const MAX_SHORT_AUDIO_BYTES = 4 * 1024 * 1024;
@@ -44,7 +44,9 @@ async function requestSpeech({ key, model, text, language, signal, timeoutMs, at
           text,
           annotations: [{ type: 'speech_metadata', style: language === 'vi-VN'
             ? 'Read in natural native Vietnamese with clear Vietnamese tones, warm female voice, and natural pacing.'
-            : 'Clear General American English pronunciation, warm female voice, natural teaching pace.' }],
+            : language === 'en-US'
+              ? 'Clear General American English pronunciation, warm female voice, natural teaching pace.'
+              : 'Read the text naturally in its written language with clear pronunciation and a warm voice.' }],
         }] }],
         response_format: { type: 'audio' },
         generation_config: { speech_config: [{ voice: 'Kore' }] },
@@ -73,12 +75,12 @@ async function generateSpeechAudio(request, { article = false } = {}) {
   const language = request.speechLanguage || request.body.language || detectSpeechLanguage(request.body.text);
   const voice = resolveEdgeVoice(language, request.body.voice || request.user?.learningPreferences?.[language === 'vi-VN' ? 'edgeVietnameseVoice' : 'edgeEnglishVoice']);
   let quotaFailures = 0;
-  if (key) {
+  if (key && !article) {
     for (const model of getSpeechModels()) {
       if (request.signal?.aborted) break;
       const result = await requestSpeech({
         key, model, text: request.body.text, language, signal: request.signal,
-        timeoutMs: article ? ARTICLE_SPEECH_ATTEMPT_MS : SHORT_SPEECH_ATTEMPT_MS,
+        timeoutMs: SHORT_SPEECH_ATTEMPT_MS,
         attempt: 1,
       });
       if (result.audio) return { audio: result.audio, mimeType: WAV_MIME_TYPE };
@@ -86,7 +88,7 @@ async function generateSpeechAudio(request, { article = false } = {}) {
     }
   }
   if (request.signal?.aborted) throw new ApiError(499, 'Speech request was cancelled.');
-  if (process.env.EDGE_TTS_ENABLED !== 'false') {
+  if (process.env.EDGE_TTS_ENABLED !== 'false' && EDGE_VOICES[language]) {
     for (let attempt = 1; attempt <= (article ? 3 : 2); attempt += 1) {
       const startedAt = Date.now();
       try {
@@ -106,7 +108,9 @@ async function generateSpeechAudio(request, { article = false } = {}) {
       }
     }
   }
-  const status = !key ? 503 : quotaFailures === getSpeechModels().length ? 429 : 502;
+  const status = article
+    ? (process.env.EDGE_TTS_ENABLED === 'false' || !EDGE_VOICES[language] ? 503 : 502)
+    : !key ? 503 : quotaFailures === getSpeechModels().length ? 429 : 502;
   throw new ApiError(status, 'AI speech is temporarily unavailable.');
 }
 
@@ -148,5 +152,17 @@ export async function generateArticleSpeech(request, response) {
     return;
   }
   const speech = await generateSpeechForResponse({ ...request, speechLanguage: articleLanguage }, response, { article: true });
+  response.json({ data: speech });
+}
+
+export async function generateTranslatedArticleSpeech(request, response) {
+  const { text, language } = await getCompleteTranslatedArticle(request);
+  const selection = request.body.text.replace(/\s+/gu, ' ');
+  if (!text.replace(/\s+/gu, ' ').includes(selection)) {
+    throw new ApiError(400, 'The spoken text must belong to the saved translation.');
+  }
+  const speech = await generateSpeechForResponse({
+    ...request, speechLanguage: language.speechTag,
+  }, response, { article: true });
   response.json({ data: speech });
 }

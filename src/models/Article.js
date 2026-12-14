@@ -33,6 +33,7 @@ const articleSchema = new mongoose.Schema(
       maxlength: 50,
     },
     narrationProgress: { type: narrationProgressSchema, default: null },
+    translatedNarrationProgress: { type: narrationProgressSchema, default: null },
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

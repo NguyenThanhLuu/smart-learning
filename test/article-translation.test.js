@@ -70,7 +70,9 @@ test('translates an owned article without sending timestamps to Gemini', async (
   assert.equal(savedPart.sourceHash.length, 64);
   const savedResponse = { json(payload) { this.payload = payload; } };
   await getSavedArticleTranslation({ params: { id: 'article-id' }, user: { _id: 'user-id', role: 'admin' } }, savedResponse);
-  assert.deepEqual(savedResponse.payload.data, {
+  const { narrationProgress, ...savedData } = savedResponse.payload.data;
+  assert.equal(narrationProgress, null);
+  assert.deepEqual(savedData, {
     text: 'Xin chào. Bạn khỏe không?',
     nextCursor: null,
     totalChunks: 1,

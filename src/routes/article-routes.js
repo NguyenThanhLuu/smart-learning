@@ -16,10 +16,12 @@ import {
   translateSegment,
 } from "../controllers/article-ai-controller.js";
 import { getYouTubeTranscript } from "../controllers/youtube-transcript-controller.js";
-import { generateArticleSpeech } from "../controllers/speech-controller.js";
+import { generateArticleSpeech, generateTranslatedArticleSpeech } from "../controllers/speech-controller.js";
 import {
   clearArticleNarrationProgress,
   saveArticleNarrationProgress,
+  clearTranslatedNarrationProgress,
+  saveTranslatedNarrationProgress,
 } from "../controllers/article-narration-progress-controller.js";
 import { validateBody } from "../middleware/validate-body.js";
 import { requireFeature } from "../middleware/require-feature.js";
@@ -93,6 +95,24 @@ router.post(
   translationLimit,
   validateBody(articleSpeechSchema),
   asyncHandler(generateArticleSpeech),
+);
+router.post(
+  "/:id/translated-read-aloud",
+  requireFeature("fullArticleTranslation"),
+  translationLimit,
+  validateBody(articleSpeechSchema),
+  asyncHandler(generateTranslatedArticleSpeech),
+);
+router.patch(
+  "/:id/translated-narration-progress",
+  requireFeature("fullArticleTranslation"),
+  validateBody(articleNarrationProgressSchema),
+  asyncHandler(saveTranslatedNarrationProgress),
+);
+router.delete(
+  "/:id/translated-narration-progress",
+  requireFeature("fullArticleTranslation"),
+  asyncHandler(clearTranslatedNarrationProgress),
 );
 router.patch(
   "/:id/narration-progress",
