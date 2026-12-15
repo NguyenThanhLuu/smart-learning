@@ -142,7 +142,7 @@ test('resumes a partially saved translation from the next article chunk', async 
   });
 });
 
-test('does not use a saved translation after the article title changes', async (context) => {
+test('keeps a saved translation after the article title changes', async (context) => {
   let title = 'Original title';
   let originalHash;
   context.mock.method(Article, 'findOne', async () => ({ title, content: '0:00\tHello there.' }));
@@ -156,6 +156,44 @@ test('does not use a saved translation after the article title changes', async (
   await getSavedArticleTranslation(request, response);
   assert.equal(response.payload.data.nextCursor, null);
   title = 'Updated title';
+  await getSavedArticleTranslation(request, response);
+  assert.equal(response.payload.data.text, 'Xin chào.');
+  assert.equal(response.payload.data.nextCursor, null);
+});
+
+test('recovers a legacy translation saved before the title was changed', async (context) => {
+  context.mock.method(Article, 'findOne', async () => ({ title: 'Renamed article', content: '0:00\tHello there.' }));
+  context.mock.method(ArticleTranslationChunk, 'find', async ({ sourceHash }) => sourceHash ? [] : [
+    { sourceHash: 'old-title-hash', cursor: 0, text: 'Xin chào.' },
+    { sourceHash: 'another-language-hash', cursor: 0, text: 'Hola, ¿cómo estás?' },
+  ]);
+  context.mock.method(globalThis, 'fetch', async () => assert.fail('Saved translation must not call AI'));
+  const request = { params: { id: 'article-id' }, user: { _id: 'user-id', role: 'admin' } };
+  const response = { json(payload) { this.payload = payload; } };
+
+  await getSavedArticleTranslation(request, response);
+  assert.equal(response.payload.data.text, 'Xin chào.');
+  assert.equal(response.payload.data.nextCursor, null);
+  await getSavedArticleTranslation({ ...request, headers: { 'x-native-language': 'es' } }, response);
+  assert.equal(response.payload.data.text, 'Hola, ¿cómo estás?');
+  assert.equal(response.payload.data.nextCursor, null);
+});
+
+test('does not reuse a translation after the article content changes', async (context) => {
+  let content = '0:00\tHello there.';
+  let savedHash;
+  context.mock.method(Article, 'findOne', async () => ({ title: 'A lesson', content }));
+  context.mock.method(ArticleTranslationChunk, 'find', async ({ sourceHash }) => {
+    if (!savedHash) savedHash = sourceHash;
+    const saved = { sourceHash: savedHash, languageCode: 'vi', cursor: 0, text: 'Xin chào.' };
+    return sourceHash === savedHash || sourceHash === undefined ? [saved] : [];
+  });
+  const request = { params: { id: 'article-id' }, user: { _id: 'user-id', role: 'admin' } };
+  const response = { json(payload) { this.payload = payload; } };
+
+  await getSavedArticleTranslation(request, response);
+  assert.equal(response.payload.data.text, 'Xin chào.');
+  content = '0:00\tA different article.';
   await getSavedArticleTranslation(request, response);
   assert.deepEqual(response.payload.data, { text: '', nextCursor: 0, totalChunks: 1 });
 });
@@ -171,7 +209,7 @@ test('keeps full article translations separate for each native language', async 
   const base = { params: { id: 'article-id' }, user: { _id: 'user-id', role: 'admin' } };
   await getSavedArticleTranslation(base, response);
   await getSavedArticleTranslation({ ...base, headers: { 'x-native-language': 'es' } }, response);
-  assert.notEqual(hashes[0], hashes[1]);
+  assert.notEqual(hashes[0], hashes[3]);
 });
 
 test('rejects translation cursors beyond the owned article', async (context) => {

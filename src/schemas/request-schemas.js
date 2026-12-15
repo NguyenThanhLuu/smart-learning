@@ -97,8 +97,14 @@ export const userPermissionsSchema = z.object({
 
 export const speechSchema = z.object({
   text: z.string().trim().min(1).max(1200),
-  language: z.enum(['en-US', 'vi-VN']).optional(),
-  voice: z.enum(['en-US-AriaNeural', 'en-US-JennyNeural', 'en-US-GuyNeural', 'en-US-ChristopherNeural', 'vi-VN-HoaiMyNeural', 'vi-VN-NamMinhNeural']).optional(),
+  language: z.enum(['en-US', 'vi-VN', 'es-ES', 'fr-FR', 'de-DE', 'pt-BR', 'ja-JP', 'ko-KR', 'zh-CN', 'th-TH', 'id-ID', 'ar-SA', 'hi-IN']).optional(),
+  voice: z.enum([
+    'en-US-AriaNeural', 'en-US-JennyNeural', 'en-US-GuyNeural', 'en-US-ChristopherNeural',
+    'vi-VN-HoaiMyNeural', 'vi-VN-NamMinhNeural', 'es-ES-ElviraNeural', 'fr-FR-DeniseNeural',
+    'de-DE-KatjaNeural', 'pt-BR-FranciscaNeural', 'ja-JP-NanamiNeural', 'ko-KR-SunHiNeural',
+    'zh-CN-XiaoxiaoNeural', 'th-TH-PremwadeeNeural', 'id-ID-GadisNeural', 'ar-SA-ZariyahNeural',
+    'hi-IN-SwaraNeural',
+  ]).optional(),
 });
 
 export const articleSpeechSchema = speechSchema.extend({

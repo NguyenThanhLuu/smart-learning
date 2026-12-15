@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { detectSpeechLanguage } from './speech-language.js';
 
 function asObject(document) {
   return typeof document?.toObject === 'function'
@@ -83,6 +84,7 @@ export function serializeArticle(article) {
   return {
     ...serializeArticleMetadata(value),
     content: value.content,
+    speechLanguage: detectSpeechLanguage(value.content),
     narrationProgress: progress?.sourceHash === sourceHash
       ? { queueIndex: progress.queueIndex, text: progress.text, offsetSeconds: progress.offsetSeconds,
         ...(progress.segmentIndex != null ? { segmentIndex: progress.segmentIndex } : {}),

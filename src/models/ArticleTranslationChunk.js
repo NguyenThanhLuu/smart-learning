@@ -15,6 +15,9 @@ const articleTranslationChunkSchema = new mongoose.Schema({
     type: String,
     required: true,
   },
+  languageCode: {
+    type: String,
+  },
   cursor: {
     type: Number,
     required: true,

@@ -9,7 +9,8 @@ import { ApiError } from '../utils/api-error.js';
 const SPEECH_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const SHORT_SPEECH_ATTEMPT_MS = 7_000;
 const SHORT_EDGE_ATTEMPT_MS = 5_000;
-const ARTICLE_EDGE_ATTEMPT_MS = 12_000;
+const ARTICLE_EDGE_ATTEMPT_MS = 10_000;
+const ARTICLE_EDGE_MAX_ATTEMPTS = 5;
 const MAX_SHORT_AUDIO_BYTES = 4 * 1024 * 1024;
 const MAX_ARTICLE_AUDIO_BYTES = 12 * 1024 * 1024;
 
@@ -75,7 +76,7 @@ async function generateSpeechAudio(request, { article = false } = {}) {
   const language = request.speechLanguage || request.body.language || detectSpeechLanguage(request.body.text);
   const voice = resolveEdgeVoice(language, request.body.voice || request.user?.learningPreferences?.[language === 'vi-VN' ? 'edgeVietnameseVoice' : 'edgeEnglishVoice']);
   let quotaFailures = 0;
-  if (key && !article) {
+  if (key && !article && ['en-US', 'vi-VN'].includes(language)) {
     for (const model of getSpeechModels()) {
       if (request.signal?.aborted) break;
       const result = await requestSpeech({
@@ -89,7 +90,7 @@ async function generateSpeechAudio(request, { article = false } = {}) {
   }
   if (request.signal?.aborted) throw new ApiError(499, 'Speech request was cancelled.');
   if (process.env.EDGE_TTS_ENABLED !== 'false' && EDGE_VOICES[language]) {
-    for (let attempt = 1; attempt <= (article ? 3 : 2); attempt += 1) {
+    for (let attempt = 1; attempt <= (article ? ARTICLE_EDGE_MAX_ATTEMPTS : 2); attempt += 1) {
       const startedAt = Date.now();
       try {
         const speech = await requestEdgeSpeech({
@@ -100,11 +101,11 @@ async function generateSpeechAudio(request, { article = false } = {}) {
           timeoutMs: article ? ARTICLE_EDGE_ATTEMPT_MS : SHORT_EDGE_ATTEMPT_MS,
           maxBytes: article ? MAX_ARTICLE_AUDIO_BYTES : MAX_SHORT_AUDIO_BYTES,
         });
-        console.info('Edge speech generated', { language, attempt, durationMs: Date.now() - startedAt });
+        console.info('Edge speech generated', { language, voice, attempt, durationMs: Date.now() - startedAt });
         return speech;
       } catch (error) {
         if (request.signal?.aborted) throw new ApiError(499, 'Speech request was cancelled.');
-        console.warn('Edge speech request failed', { language, attempt, errorName: error?.name, durationMs: Date.now() - startedAt });
+        console.warn('Edge speech request failed', { language, voice, attempt, errorName: error?.name, durationMs: Date.now() - startedAt });
       }
     }
   }

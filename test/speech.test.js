@@ -326,7 +326,44 @@ test('article narration uses the selected Vietnamese Edge voice and does not sav
   assert.equal(response.payload.data.mimeType, 'audio/mpeg');
 });
 
-test('full article speech succeeds on the third Vietnamese Edge attempt', async (context) => {
+test('English article with Vietnamese names still uses an English voice', async (context) => {
+  process.env.EDGE_TTS_ENABLED = 'true';
+  const content = '0:00\tThe story began in Hồ Chí Minh City.\n0:01\tWe learned about Việt Nam and its history.';
+  context.mock.method(Article, 'findOne', async () => ({ _id: 'article-id', content }));
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    assert.equal(this.lang, 'en-US');
+    assert.equal(this.voice, 'en-US-AriaNeural');
+    yield Buffer.from('ID3english');
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  await generateArticleSpeech({
+    params: { id: 'article-id' }, user: { _id: 'learner-id' },
+    body: { text: 'The story began in Hồ Chí Minh City.', voice: 'vi-VN-HoaiMyNeural' },
+  }, response);
+  assert.equal(response.payload.data.mimeType, 'audio/mpeg');
+});
+
+test('Japanese article and short speech use the Japanese Edge voice', async (context) => {
+  process.env.EDGE_TTS_ENABLED = 'true';
+  const content = '0:00\tこんにちは。日本語の記事を読みます。';
+  context.mock.method(Article, 'findOne', async () => ({ _id: 'article-id', content }));
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    assert.equal(this.lang, 'ja-JP');
+    assert.equal(this.voice, 'ja-JP-NanamiNeural');
+    yield Buffer.from('ID3japanese');
+  });
+  assert.deepEqual(speechSchema.parse({ text: 'こんにちは。', language: 'ja-JP',
+    voice: 'ja-JP-NanamiNeural' }), { text: 'こんにちは。', language: 'ja-JP', voice: 'ja-JP-NanamiNeural' });
+  const articleResponse = { json(payload) { this.payload = payload; } };
+  await generateArticleSpeech({ params: { id: 'article-id' }, user: { _id: 'learner-id' },
+    body: { text: 'こんにちは。日本語の記事を読みます。', voice: 'ja-JP-NanamiNeural' } }, articleResponse);
+  assert.equal(articleResponse.payload.data.mimeType, 'audio/mpeg');
+  const shortResponse = { json(payload) { this.payload = payload; } };
+  await generateSpeech({ body: { text: 'こんにちは。', language: 'ja-JP', voice: 'ja-JP-NanamiNeural' } }, shortResponse);
+  assert.equal(shortResponse.payload.data.mimeType, 'audio/mpeg');
+});
+
+test('full article speech keeps the selected voice through the fifth Edge attempt', async (context) => {
   process.env.EDGE_TTS_ENABLED = 'true';
   const previous = process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_API_KEY;
@@ -339,15 +376,30 @@ test('full article speech succeeds on the third Vietnamese Edge attempt', async 
   context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
     attempts += 1;
     assert.equal(this.voice, 'vi-VN-HoaiMyNeural');
-    if (attempts < 3) throw new Error('Temporary Edge failure');
+    if (attempts < 5) throw new Error('Temporary Edge failure');
     yield Buffer.from('ID3vietnamese');
   });
   const response = { json(payload) { this.payload = payload; } };
   await generateArticleSpeech({
     params: { id: 'article-id' }, user: { _id: 'learner-id' }, body: { text: 'Xin chào' },
   }, response);
-  assert.equal(attempts, 3);
+  assert.equal(attempts, 5);
   assert.equal(response.payload.data.mimeType, 'audio/mpeg');
+});
+
+test('full article speech fails only after five Edge attempts', async (context) => {
+  process.env.EDGE_TTS_ENABLED = 'true';
+  let attempts = 0;
+  context.mock.method(Article, 'findOne', async () => ({ _id: 'article-id', content: 'Xin chào' }));
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    attempts += 1;
+    assert.equal(this.voice, 'vi-VN-HoaiMyNeural');
+    throw new Error('Temporary Edge failure');
+  });
+  await assert.rejects(generateArticleSpeech({
+    params: { id: 'article-id' }, user: { _id: 'learner-id' }, body: { text: 'Xin chào' },
+  }, {}), { statusCode: 502 });
+  assert.equal(attempts, 5);
 });
 
 test('invalid Edge audio falls through to a server error', async (context) => {

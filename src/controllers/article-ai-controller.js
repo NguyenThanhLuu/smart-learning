@@ -6,6 +6,7 @@ import { ApiError } from '../utils/api-error.js';
 import { getTranslationChunks } from '../utils/article-translation.js';
 import { requestGeminiContent } from '../utils/gemini-request.js';
 import { getNativeLanguage } from '../utils/native-language.js';
+import { detectSpeechLanguage } from '../utils/speech-language.js';
 import { answerSelectionQuestion } from '../utils/answer-selection-question.js';
 import { formatVocabularyMeaning, getVocabularyMeaningInstruction, getVocabularyMeaningSchema } from '../utils/vocabulary-meaning.js';
 
@@ -90,20 +91,50 @@ export async function getFullTranslationContext(request) {
   if (chunks.length > 2001) throw new ApiError(422, 'This article is too long to translate.');
   const language = getNativeLanguage(request);
   const sourceHash = createHash('sha256')
+    .update(JSON.stringify([article.content, language.code]))
+    .digest('hex');
+  const legacySourceHash = createHash('sha256')
     .update(JSON.stringify(language.code === 'vi'
       ? [article.title || '', article.content]
       : [article.title || '', article.content, language.code]))
     .digest('hex');
-  return { article, chunks, sourceHash, language };
+  return { article, chunks, sourceHash, legacySourceHash, language };
+}
+
+async function getSavedTranslationParts(request, context) {
+  const filter = { article: request.params.id, user: request.user._id };
+  const saved = await ArticleTranslationChunk.find({ ...filter, sourceHash: context.sourceHash });
+  const byCursor = new Map(saved.filter((part) => part.text?.trim()).map((part) => [part.cursor, part]));
+  const complete = () => context.chunks.every((_, index) => byCursor.get(index)?.text?.trim());
+  if (complete()) return byCursor;
+
+  const currentTitleParts = await ArticleTranslationChunk.find({ ...filter, sourceHash: context.legacySourceHash });
+  for (const part of currentTitleParts) {
+    if (part.text?.trim() && !byCursor.has(part.cursor)) byCursor.set(part.cursor, part);
+  }
+  if (complete()) return byCursor;
+
+  const allParts = await ArticleTranslationChunk.find(filter);
+  const groups = new Map();
+  for (const part of allParts) {
+    if (!part.sourceHash || part.languageCode ||
+        [context.sourceHash, context.legacySourceHash].includes(part.sourceHash)) continue;
+    if (!groups.has(part.sourceHash)) groups.set(part.sourceHash, []);
+    groups.get(part.sourceHash).push(part);
+  }
+  const matchingGroups = [...groups.values()]
+    .filter((parts) => detectSpeechLanguage(parts.map((part) => part.text).join(' ')) === context.language.speechTag)
+    .sort((left, right) => right.length - left.length);
+  for (const part of matchingGroups[0] || []) {
+    if (!byCursor.has(part.cursor)) byCursor.set(part.cursor, part);
+  }
+  return byCursor;
 }
 
 export async function getCompleteTranslatedArticle(request) {
   const context = await getFullTranslationContext(request);
-  const parts = await ArticleTranslationChunk.find({
-    article: request.params.id, user: request.user._id, sourceHash: context.sourceHash,
-  });
-  const byCursor = new Map(parts.map((part) => [part.cursor, part.text?.trim()]));
-  const translatedParts = context.chunks.map((_, index) => byCursor.get(index));
+  const byCursor = await getSavedTranslationParts(request, context);
+  const translatedParts = context.chunks.map((_, index) => byCursor.get(index)?.text?.trim());
   if (translatedParts.some((part) => !part)) {
     throw new ApiError(409, 'Finish translating the article before listening.');
   }
@@ -114,16 +145,12 @@ export async function getSavedArticleTranslation(request, response) {
   if (request.user?.role !== 'admin' && request.user?.permissions?.fullArticleTranslation !== true) {
     throw new ApiError(403, 'You do not have permission for this action.');
   }
-  const { article, chunks, sourceHash } = await getFullTranslationContext(request);
-  const savedParts = await ArticleTranslationChunk.find({
-    article: request.params.id,
-    user: request.user._id,
-    sourceHash,
-  });
-  const byCursor = new Map(savedParts.map((part) => [part.cursor, part.text]));
+  const context = await getFullTranslationContext(request);
+  const { article, chunks } = context;
+  const byCursor = await getSavedTranslationParts(request, context);
   const translatedParts = [];
-  while (translatedParts.length < chunks.length && byCursor.get(translatedParts.length)?.trim()) {
-    translatedParts.push(byCursor.get(translatedParts.length).trim());
+  while (translatedParts.length < chunks.length && byCursor.get(translatedParts.length)?.text?.trim()) {
+    translatedParts.push(byCursor.get(translatedParts.length).text.trim());
   }
   const translationText = translatedParts.join(' ');
   const progress = translatedParts.length === chunks.length && translationText
@@ -145,7 +172,7 @@ export async function translateArticleChunk(request, response) {
   if (request.user?.role !== 'admin' && request.user?.permissions?.fullArticleTranslation !== true) {
     throw new ApiError(403, 'You do not have permission for this action.');
   }
-  const { article, chunks, sourceHash, language } = await getFullTranslationContext(request);
+  const { article, chunks, sourceHash, legacySourceHash, language } = await getFullTranslationContext(request);
   const cursor = request.body.cursor;
   if (cursor >= chunks.length) throw new ApiError(400, 'The translation position is invalid.');
 
@@ -156,9 +183,13 @@ export async function translateArticleChunk(request, response) {
     cursor,
   };
   const cached = await ArticleTranslationChunk.findOne(cacheFilter);
-  if (cached?.text?.trim()) {
+  const legacyCached = cached?.text?.trim() ? null : await ArticleTranslationChunk.findOne({
+    article: request.params.id, user: request.user._id, sourceHash: legacySourceHash, cursor,
+  });
+  const reusable = cached?.text?.trim() ? cached : legacyCached;
+  if (reusable?.text?.trim()) {
     response.json({ data: {
-      text: cached.text.trim(),
+      text: reusable.text.trim(),
       nextCursor: cursor + 1 < chunks.length ? cursor + 1 : null,
       totalChunks: chunks.length,
     } });
@@ -185,7 +216,7 @@ export async function translateArticleChunk(request, response) {
     }, 'AI returned an invalid article translation.');
   let translatedText = initialText;
   try {
-    await ArticleTranslationChunk.create({ ...cacheFilter, text: translatedText });
+    await ArticleTranslationChunk.create({ ...cacheFilter, languageCode: language.code, text: translatedText });
   } catch (error) {
     if (error.code !== 11000) throw error;
     const existing = await ArticleTranslationChunk.findOne(cacheFilter);

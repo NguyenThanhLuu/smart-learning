@@ -56,3 +56,26 @@ test('completed native-language translation uses only its Edge voice', async (co
   }, response);
   assert.equal(response.payload.data.mimeType, 'audio/mpeg');
 });
+
+test('Vietnamese translation keeps the selected female voice through five Edge attempts', async (context) => {
+  process.env.EDGE_TTS_ENABLED = 'true';
+  context.mock.method(Article, 'findOne', async () => ({ title: 'History', content: 'Singapore became independent.' }));
+  context.mock.method(ArticleTranslationChunk, 'find', async () => [
+    { cursor: 0, text: 'Singapore trở thành độc lập.' },
+  ]);
+  let attempts = 0;
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    attempts += 1;
+    assert.equal(this.lang, 'vi-VN');
+    assert.equal(this.voice, 'vi-VN-HoaiMyNeural');
+    if (attempts < 5) throw new Error('Temporary Edge failure');
+    yield Buffer.from('ID3vietnamese');
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  await generateTranslatedArticleSpeech({
+    params: { id: 'article-1' }, user: { _id: 'user-1', role: 'admin' },
+    body: { text: 'Singapore trở thành độc lập.', voice: 'vi-VN-HoaiMyNeural' },
+  }, response);
+  assert.equal(attempts, 5);
+  assert.equal(response.payload.data.mimeType, 'audio/mpeg');
+});
