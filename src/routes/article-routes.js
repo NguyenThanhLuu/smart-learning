@@ -16,6 +16,7 @@ import {
   translateSegment,
 } from "../controllers/article-ai-controller.js";
 import { getYouTubeTranscript } from "../controllers/youtube-transcript-controller.js";
+import { punctuateYouTubeTranscript } from "../controllers/youtube-punctuation-controller.js";
 import { generateArticleSpeech, generateTranslatedArticleSpeech } from "../controllers/speech-controller.js";
 import {
   clearArticleNarrationProgress,
@@ -29,10 +30,12 @@ import {
   articleFullTranslationSchema,
   articleTranslationSchema,
   createArticleSchema,
+  updateArticleSchema,
   youtubeTranscriptSchema,
   articleSpeechSchema,
   articleNarrationProgressSchema,
   articleSelectionQuestionSchema,
+  youtubePunctuationSchema,
 } from "../schemas/request-schemas.js";
 import { asyncHandler } from "../utils/async-handler.js";
 
@@ -56,6 +59,12 @@ router.post(
   "/youtube-transcript",
   validateBody(youtubeTranscriptSchema),
   asyncHandler(getYouTubeTranscript),
+);
+router.post(
+  "/youtube-transcript/punctuate",
+  translationLimit,
+  validateBody(youtubePunctuationSchema),
+  asyncHandler(punctuateYouTubeTranscript),
 );
 
 router.post(
@@ -133,7 +142,7 @@ router
 router
   .route("/:id")
   .get(asyncHandler(getArticle))
-  .patch(asyncHandler(updateArticle))
+  .patch(validateBody(updateArticleSchema), asyncHandler(updateArticle))
   .delete(asyncHandler(deleteArticle));
 
 export default router;

@@ -68,13 +68,12 @@ export async function createArticle(request, response) {
 }
 
 export async function updateArticle(request, response) {
-  if (typeof request.body?.highlightTo !== 'string') {
-    throw new ApiError(400, 'highlightTo must be a string.');
-  }
-
+  const update = request.body.title !== undefined
+    ? { title: request.body.title }
+    : { highlightTo: request.body.highlightTo };
   const article = await Article.findOneAndUpdate(
     { _id: request.params.id, user: request.user._id },
-    { highlightTo: request.body.highlightTo },
+    update,
     { returnDocument: 'after', runValidators: true }
   );
 

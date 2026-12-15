@@ -1,5 +1,5 @@
 import { fetchSupadataTitle, fetchSupadataTranscript } from '../utils/supadata.js';
-import { formatYouTubeTranscript, getYouTubeVideoId } from '../utils/youtube-transcript.js';
+import { formatYouTubeTranscript, getYouTubeVideoId, needsTranscriptPunctuation } from '../utils/youtube-transcript.js';
 
 export async function getYouTubeTranscript(request, response) {
   const videoId = getYouTubeVideoId(request.body.url);
@@ -15,5 +15,5 @@ export async function getYouTubeTranscript(request, response) {
     // The transcript can still be reviewed and saved if metadata is unavailable.
   }
 
-  response.json({ data: { title, content } });
+  response.json({ data: { title, content, needsPunctuation: needsTranscriptPunctuation(content) } });
 }

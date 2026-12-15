@@ -72,3 +72,10 @@ export function formatYouTubeTranscript(entries) {
   }
   return content;
 }
+
+export function needsTranscriptPunctuation(content) {
+  const text = content.split('\n').map((line) => line.split('\t').slice(1).join('\t')).join(' ');
+  const words = text.trim().split(/\s+/u).filter(Boolean).length;
+  const marks = (text.match(/[.,!?;:](?=\s|$)/gu) || []).length;
+  return words >= 2 && marks < Math.max(1, Math.floor(words / 30));
+}

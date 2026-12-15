@@ -37,19 +37,35 @@ export const learningPreferencesSchema = z.object({
   backgroundMusicVolume: z.number().finite().min(0).max(1).optional(),
 });
 
+const articleTitleSchema = z
+  .string()
+  .trim()
+  .min(1, 'Article title is required.')
+  .max(500, 'Article title must not exceed 500 characters.');
+
 export const createArticleSchema = z.object({
-  title: z
-    .string()
-    .trim()
-    .min(1, 'Article title is required.')
-    .max(500, 'Article title must not exceed 500 characters.'),
+  title: articleTitleSchema,
   content: z
     .string()
     .refine((value) => value.trim().length > 0, 'Article content is required.'),
 });
 
+export const updateArticleSchema = z.object({
+  title: articleTitleSchema.optional(),
+  highlightTo: z.string().max(50).optional(),
+}).strict().refine(
+  ({ title, highlightTo }) => (title === undefined) !== (highlightTo === undefined),
+  'Provide either title or highlightTo.',
+);
+
 export const youtubeTranscriptSchema = z.object({
   url: z.string().trim().min(1, 'A YouTube URL is required.').max(2000),
+});
+
+export const youtubePunctuationSchema = z.object({
+  content: z.string().trim().min(1).max(6000),
+  previousContext: z.string().max(500).optional(),
+  nextContext: z.string().max(500).optional(),
 });
 
 export const articleTranslationSchema = z.object({

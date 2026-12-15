@@ -6,8 +6,10 @@ import {
   createArticle,
   getArticle,
   listArticles,
+  updateArticle,
 } from '../src/controllers/article-controller.js';
 import { Article } from '../src/models/Article.js';
+import { updateArticleSchema } from '../src/schemas/request-schemas.js';
 
 function createResponseRecorder() {
   return {
@@ -140,5 +142,32 @@ test('returns the complete text when opening an article', async (context) => {
     response
   );
 
+  assert.equal(response.payload.data.content, content);
+});
+
+test('validates article title edits and keeps bookmark updates compatible', () => {
+  assert.deepEqual(updateArticleSchema.parse({ title: '  New title  ' }), { title: 'New title' });
+  assert.deepEqual(updateArticleSchema.parse({ highlightTo: '0:02' }), { highlightTo: '0:02' });
+  assert.equal(updateArticleSchema.safeParse({ title: '   ' }).success, false);
+  assert.equal(updateArticleSchema.safeParse({ title: 'x'.repeat(501) }).success, false);
+  assert.equal(updateArticleSchema.safeParse({}).success, false);
+});
+
+test('updates only the title of an article owned by the current user', async (context) => {
+  const userId = new mongoose.Types.ObjectId();
+  const articleId = new mongoose.Types.ObjectId();
+  const content = '0:00\tOriginal article text.';
+  context.mock.method(Article, 'findOneAndUpdate', async (filter, update, options) => {
+    assert.deepEqual(filter, { _id: articleId, user: userId });
+    assert.deepEqual(update, { title: 'Revised title' });
+    assert.deepEqual(options, { returnDocument: 'after', runValidators: true });
+    return new Article({ _id: articleId, user: userId, title: update.title, content });
+  });
+
+  const response = createResponseRecorder();
+  await updateArticle({ params: { id: articleId }, user: { _id: userId },
+    body: { title: 'Revised title' } }, response);
+
+  assert.equal(response.payload.data.title, 'Revised title');
   assert.equal(response.payload.data.content, content);
 });

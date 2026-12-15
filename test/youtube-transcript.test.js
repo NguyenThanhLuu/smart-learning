@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getYouTubeTranscript } from '../src/controllers/youtube-transcript-controller.js';
+import { punctuateYouTubeTranscript } from '../src/controllers/youtube-punctuation-controller.js';
 import { fetchSupadataTranscript } from '../src/utils/supadata.js';
-import { formatYouTubeTranscript, getYouTubeVideoId } from '../src/utils/youtube-transcript.js';
+import { formatYouTubeTranscript, getYouTubeVideoId, needsTranscriptPunctuation } from '../src/utils/youtube-transcript.js';
 
 test('accepts supported YouTube links and rejects unrelated hosts', () => {
   assert.equal(getYouTubeVideoId('https://www.youtube.com/watch?v=jNQXAC9IVRw&t=4'), 'jNQXAC9IVRw');
@@ -34,6 +35,39 @@ test('removes a leading speaker marker from imported subtitles', () => {
   );
 });
 
+test('requests punctuation only when the subtitle text is sparsely punctuated', () => {
+  assert.equal(needsTranscriptPunctuation('0:01\tHello there.\n0:03\tHow are you?'), false);
+  assert.equal(needsTranscriptPunctuation('0:01\thello there\n0:03\thow are you'), true);
+  assert.equal(needsTranscriptPunctuation('0:01\tWe arrived at 3:30. Everything was ready.'), false);
+});
+
+test('punctuation endpoint sends plain transcript with context and returns natural prose', async (context) => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  context.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  });
+  context.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const body = JSON.parse(options.body);
+    const prompt = body.contents[0].parts[0].text;
+    assert.match(prompt, /PREVIOUS transcript context \(read only\): "Before this"/u);
+    assert.match(prompt, /FOLLOWING transcript context \(read only\): "after that"/u);
+    assert.match(prompt, /TARGET transcript: "hello there how are you"/u);
+    assert.doesNotMatch(prompt, /0:01/u);
+    assert.equal(body.generationConfig.responseMimeType, undefined);
+    return Response.json({
+      candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'Hello there. How are you?' }] } }],
+    });
+  });
+  const response = { json(payload) { this.payload = payload; } };
+  await punctuateYouTubeTranscript({ body: {
+    content: 'hello there how are you',
+    previousContext: 'Before this', nextContext: 'after that',
+  } }, response);
+  assert.equal(response.payload.data.content, 'Hello there. How are you?');
+});
+
 test('loads English captions and returns a title and editable content', async (context) => {
   const previousApiKey = process.env.SUPADATA_API_KEY;
   process.env.SUPADATA_API_KEY = 'test-key';
@@ -54,6 +88,7 @@ test('loads English captions and returns a title and editable content', async (c
   assert.deepEqual(response.payload.data, {
     title: 'A YouTube lesson',
     content: '0:01\tHello there.',
+    needsPunctuation: false,
   });
   assert.equal(requests.length, 2);
   assert.equal(requests[0].url.pathname, '/v1/transcript');
