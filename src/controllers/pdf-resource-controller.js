@@ -26,34 +26,48 @@ function validatePdfUrl(value) {
   return url;
 }
 
-function publicLookup(hostname, _options, callback) {
-  lookup(hostname, { family: 4, all: true }, (error, addresses) => {
-    if (error) { callback(error); return; }
-    const publicAddress = addresses.find(({ address }) => !blockedAddresses.check(address, 'ipv4'));
-    if (!publicAddress) {
-      callback(new ApiError(400, 'The PDF URL must point to a public server.'));
+export function publicLookup(hostname, options, callback, resolve = lookup) {
+  resolve(hostname, { family: 4, all: true }, (error, addresses) => {
+    if (error) {
+      callback(new ApiError(422, 'This PDF link could not be reached. Check the link and try again.'));
       return;
     }
-    callback(null, publicAddress.address, 4);
+    const publicAddress = (Array.isArray(addresses) ? addresses : [])
+      .find(({ address } = {}) => isIP(address) === 4 && !blockedAddresses.check(address, 'ipv4'));
+    if (!publicAddress) {
+      callback(new ApiError(422, 'This PDF link must point to a public server.'));
+      return;
+    }
+    if (options?.all) callback(null, [publicAddress]);
+    else callback(null, publicAddress.address, 4);
   });
 }
 
 async function openPdfResource(value, redirects = 0) {
   const url = validatePdfUrl(value);
-  const upstream = await new Promise((resolve, reject) => {
-    const request = https.get(url, {
-      lookup: publicLookup,
-      headers: { Accept: 'application/pdf', 'Accept-Encoding': 'identity' },
-    }, resolve);
-    request.setTimeout(20_000, () => request.destroy(new ApiError(504, 'The PDF server took too long to respond.')));
-    request.on('error', reject);
-  });
+  let upstream;
+  try {
+    upstream = await new Promise((resolve, reject) => {
+      const request = https.get(url, {
+        lookup: publicLookup,
+        headers: { Accept: 'application/pdf', 'Accept-Encoding': 'identity' },
+      }, resolve);
+      request.setTimeout(20_000, () => request.destroy(new ApiError(504, 'The PDF server took too long to respond.')));
+      request.on('error', reject);
+    });
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(502, 'The PDF link could not be opened. Check that it is public and try again.');
+  }
   if ([301, 302, 303, 307, 308].includes(upstream.statusCode)) {
     upstream.resume();
     if (redirects >= MAX_REDIRECTS || !upstream.headers.location) {
       throw new ApiError(422, 'The PDF link has too many redirects.');
     }
-    return openPdfResource(new URL(upstream.headers.location, url).href, redirects + 1);
+    let nextUrl;
+    try { nextUrl = new URL(upstream.headers.location, url).href; }
+    catch { throw new ApiError(422, 'The PDF link redirects to an invalid address.'); }
+    return openPdfResource(nextUrl, redirects + 1);
   }
   if (upstream.statusCode !== 200) {
     upstream.resume();
@@ -94,6 +108,7 @@ export async function downloadPdfResource(request, response) {
   } catch (error) {
     upstream.destroy();
     if (response.headersSent) response.destroy(error);
-    else throw error;
+    else throw error instanceof ApiError
+      ? error : new ApiError(502, 'The PDF download stopped unexpectedly. Please try again.');
   }
 }
