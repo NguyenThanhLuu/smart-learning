@@ -16,6 +16,7 @@ import {
   translateSegment,
 } from "../controllers/article-ai-controller.js";
 import { getYouTubeTranscript } from "../controllers/youtube-transcript-controller.js";
+import { downloadPdfResource } from "../controllers/pdf-resource-controller.js";
 import { punctuateYouTubeTranscript } from "../controllers/youtube-punctuation-controller.js";
 import { generateArticleSpeech, generateTranslatedArticleSpeech } from "../controllers/speech-controller.js";
 import {
@@ -36,6 +37,7 @@ import {
   articleNarrationProgressSchema,
   articleSelectionQuestionSchema,
   youtubePunctuationSchema,
+  pdfResourceSchema,
 } from "../schemas/request-schemas.js";
 import { asyncHandler } from "../utils/async-handler.js";
 
@@ -59,6 +61,11 @@ router.post(
   "/youtube-transcript",
   validateBody(youtubeTranscriptSchema),
   asyncHandler(getYouTubeTranscript),
+);
+router.post(
+  "/pdf-resource",
+  validateBody(pdfResourceSchema),
+  asyncHandler(downloadPdfResource),
 );
 router.post(
   "/youtube-transcript/punctuate",

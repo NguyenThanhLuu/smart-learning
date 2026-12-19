@@ -28,6 +28,7 @@ test('creates an article with timestamps and at most 65 words per stored section
   const words = ['7:30', 'a.m.', ...Array(199).fill('word')];
   const content = words.join(' ');
   let storedArticle;
+  context.mock.method(Article, 'exists', async () => null);
 
   context.mock.method(Article, 'create', async (attributes) => {
     storedArticle = new Article(attributes);
@@ -54,6 +55,7 @@ test('creates an article with timestamps and at most 65 words per stored section
   );
   assert.equal(sections.map(([, text]) => text).join(' '), content);
   assert.equal(response.statusCode, 201);
+  assert.equal(storedArticle.normalizedTitle, 'long article');
   assert.equal(response.payload.data.content, storedArticle.content);
 });
 
@@ -65,6 +67,7 @@ test('preserves timestamps copied from YouTube when creating an article', async 
     '0:055 secondsFirst segment.0:1010 secondsSecond segment.',
     '0:00\tAlready generated section.\n0:01\tThe next section.',
   ];
+  context.mock.method(Article, 'exists', async () => null);
 
   context.mock.method(
     Article,
@@ -157,9 +160,10 @@ test('updates only the title of an article owned by the current user', async (co
   const userId = new mongoose.Types.ObjectId();
   const articleId = new mongoose.Types.ObjectId();
   const content = '0:00\tOriginal article text.';
+  context.mock.method(Article, 'exists', async () => null);
   context.mock.method(Article, 'findOneAndUpdate', async (filter, update, options) => {
     assert.deepEqual(filter, { _id: articleId, user: userId });
-    assert.deepEqual(update, { title: 'Revised title' });
+    assert.deepEqual(update, { title: 'Revised title', normalizedTitle: 'revised title' });
     assert.deepEqual(options, { returnDocument: 'after', runValidators: true });
     return new Article({ _id: articleId, user: userId, title: update.title, content });
   });
@@ -170,4 +174,33 @@ test('updates only the title of an article owned by the current user', async (co
 
   assert.equal(response.payload.data.title, 'Revised title');
   assert.equal(response.payload.data.content, content);
+});
+
+test('rejects an article title already used by the same account', async (context) => {
+  const userId = new mongoose.Types.ObjectId();
+  context.mock.method(Article, 'exists', async (filter) => {
+    assert.equal(filter.user, userId);
+    assert.deepEqual(filter.$or[0], { normalizedTitle: 'existing title' });
+    return { _id: new mongoose.Types.ObjectId() };
+  });
+  context.mock.method(Article, 'create', async () => { throw new Error('A duplicate must not be created.'); });
+  await assert.rejects(
+    createArticle({ user: { _id: userId }, body: { title: ' Existing   TITLE ', content: 'Text' } }, createResponseRecorder()),
+    { statusCode: 409 }
+  );
+});
+
+test('rejects renaming an article to another article title', async (context) => {
+  const userId = new mongoose.Types.ObjectId();
+  const articleId = new mongoose.Types.ObjectId();
+  context.mock.method(Article, 'exists', async (filter) => {
+    assert.equal(filter.user, userId);
+    assert.deepEqual(filter._id, { $ne: articleId });
+    return { _id: new mongoose.Types.ObjectId() };
+  });
+  context.mock.method(Article, 'findOneAndUpdate', async () => { throw new Error('A duplicate title must not be saved.'); });
+  await assert.rejects(
+    updateArticle({ params: { id: articleId }, user: { _id: userId }, body: { title: 'Existing title' } }, createResponseRecorder()),
+    { statusCode: 409 }
+  );
 });

@@ -18,6 +18,7 @@ const articleSchema = new mongoose.Schema(
       minlength: 1,
       maxlength: 500,
     },
+    normalizedTitle: { type: String },
     content: {
       type: String,
       required: true,
@@ -49,6 +50,10 @@ const articleSchema = new mongoose.Schema(
 );
 
 articleSchema.index({ user: 1, createdAt: -1 });
+articleSchema.index({ user: 1, normalizedTitle: 1 }, {
+  unique: true,
+  partialFilterExpression: { normalizedTitle: { $type: 'string' } },
+});
 articleSchema.index({ legacyId: 1 }, { unique: true, sparse: true });
 
 export const Article = mongoose.model('Article', articleSchema);

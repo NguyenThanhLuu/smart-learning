@@ -10,6 +10,24 @@ import {
 
 const ARTICLE_PREVIEW_LENGTH = 1200;
 
+const normalizeTitle = (title) => title.trim().replace(/\s+/gu, ' ').toLocaleLowerCase('en');
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+
+async function assertUniqueTitle(user, title, excludedId) {
+  const normalizedTitle = normalizeTitle(title);
+  const titlePattern = `^\\s*${escapeRegex(title.trim().replace(/\s+/gu, ' ')).replace(/ /gu, '\\s+')}\\s*$`;
+  const conflict = await Article.exists({
+    user,
+    ...(excludedId ? { _id: { $ne: excludedId } } : {}),
+    $or: [
+      { normalizedTitle },
+      { normalizedTitle: { $exists: false }, title: { $regex: titlePattern, $options: 'i' } },
+    ],
+  });
+  if (conflict) throw new ApiError(409, 'An article with this title already exists. Choose another title.');
+  return normalizedTitle;
+}
+
 export async function listArticles(request, response) {
   if (request.query?.view === 'summary') {
     const articles = await Article.aggregate([
@@ -58,8 +76,10 @@ export async function getArticle(request, response) {
 }
 
 export async function createArticle(request, response) {
+  const normalizedTitle = await assertUniqueTitle(request.user._id, request.body.title);
   const article = await Article.create({
     title: request.body.title,
+    normalizedTitle,
     content: normalizeArticleContent(request.body.content),
     user: request.user._id,
   });
@@ -69,7 +89,8 @@ export async function createArticle(request, response) {
 
 export async function updateArticle(request, response) {
   const update = request.body.title !== undefined
-    ? { title: request.body.title }
+    ? { title: request.body.title,
+      normalizedTitle: await assertUniqueTitle(request.user._id, request.body.title, request.params.id) }
     : { highlightTo: request.body.highlightTo };
   const article = await Article.findOneAndUpdate(
     { _id: request.params.id, user: request.user._id },

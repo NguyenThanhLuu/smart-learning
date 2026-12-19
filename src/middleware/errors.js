@@ -24,6 +24,8 @@ export function errorHandler(error, _request, response, _next) {
       message = 'This username already exists. Please choose another username.';
     } else if (error.keyPattern?.codeHash) {
       message = 'This passcode already exists. Please choose another passcode.';
+    } else if (error.keyPattern?.normalizedTitle) {
+      message = 'An article with this title already exists. Choose another title.';
     } else if (error.keyPattern?.name) {
       message = 'This vocabulary already exists!';
     } else {

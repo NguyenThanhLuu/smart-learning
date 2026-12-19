@@ -62,6 +62,10 @@ export const youtubeTranscriptSchema = z.object({
   url: z.string().trim().min(1, 'A YouTube URL is required.').max(2000),
 });
 
+export const pdfResourceSchema = z.object({
+  url: z.url({ protocol: /^https$/ }).max(2000),
+});
+
 export const youtubePunctuationSchema = z.object({
   content: z.string().trim().min(1).max(6000),
   previousContext: z.string().max(500).optional(),
