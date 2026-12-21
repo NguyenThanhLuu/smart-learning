@@ -29,6 +29,35 @@ function writingSource(message, source) {
   return correction && correction.original + ' → ' + correction.suggestion;
 }
 
+export async function changeArticleComment(request, response) {
+  const { id, commentId } = request.params;
+  const deleting = request.method === 'DELETE';
+  const result = await Article.updateOne(
+    { _id: id, user: request.user._id, 'comments._id': commentId },
+    deleting ? { $pull: { comments: { _id: commentId } } }
+      : { $set: { 'comments.$.body': request.body.body } },
+    { runValidators: true },
+  );
+  if (!result.matchedCount) throw new ApiError(404, 'This comment could not be found.');
+  response.json({ data: { id: commentId, ...(!deleting && { body: request.body.body }) } });
+}
+
+export async function changeWritingComment(request, response) {
+  const { id, messageId, commentId } = request.params;
+  const deleting = request.method === 'DELETE';
+  const result = await WritingSession.updateOne(
+    { _id: id, user: request.user._id,
+      messages: { $elemMatch: { _id: messageId, 'comments._id': commentId } } },
+    deleting ? { $pull: { 'messages.$.comments': { _id: commentId } } }
+      : { $set: { 'messages.$[message].comments.$[comment].body': request.body.body } },
+    { runValidators: true, ...(!deleting && {
+      arrayFilters: [{ 'message._id': messageId }, { 'comment._id': commentId }],
+    }) },
+  );
+  if (!result.matchedCount) throw new ApiError(404, 'This comment could not be found.');
+  response.json({ data: { id: commentId, ...(!deleting && { body: request.body.body }) } });
+}
+
 export async function addWritingComment(request, response) {
   const { messageId, source } = request.body;
   const filter = { _id: request.params.id, user: request.user._id, 'messages._id': messageId };

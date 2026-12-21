@@ -93,6 +93,10 @@ export const articleCommentSchema = z.object({
   body: z.string().trim().min(1, 'Write a comment first.').max(2000),
 }).strict();
 
+export const editCommentSchema = articleCommentSchema.pick({ body: true });
+
+
+
 export const writingCommentSchema = articleCommentSchema.extend({
   messageId: z.string().regex(/^[a-f\d]{24}$/i),
   source: z.string().regex(/^(text|correctedAnswer|correction:\d{1,3})$/),

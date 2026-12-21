@@ -1,5 +1,6 @@
 import { Router } from "express";
-import { addArticleComment } from "../controllers/text-comment-controller.js";
+import { addArticleComment, changeArticleComment } from "../controllers/text-comment-controller.js";
+import { editCommentSchema } from "../schemas/request-schemas.js";
 
 import {
   createArticle,
@@ -77,6 +78,9 @@ router.post(
 );
 
 router.post("/:id/comments", validateBody(articleCommentSchema), asyncHandler(addArticleComment));
+router.route("/:id/comments/:commentId")
+  .patch(validateBody(editCommentSchema), asyncHandler(changeArticleComment))
+  .delete(asyncHandler(changeArticleComment));
 router.post(
   "/:id/explain",
   translationLimit,
