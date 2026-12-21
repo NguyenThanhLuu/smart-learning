@@ -87,6 +87,17 @@ const selectionQuestionFields = {
 
 export const articleSelectionQuestionSchema = articleTranslationSchema.extend(selectionQuestionFields);
 
+export const articleCommentSchema = z.object({
+  start: z.number().int().nonnegative(),
+  quote: z.string().trim().min(1).max(6000),
+  body: z.string().trim().min(1, 'Write a comment first.').max(2000),
+}).strict();
+
+export const writingCommentSchema = articleCommentSchema.extend({
+  messageId: z.string().regex(/^[a-f\d]{24}$/i),
+  source: z.string().regex(/^(text|correctedAnswer|correction:\d{1,3})$/),
+});
+
 export const articleFullTranslationSchema = z.object({
   cursor: z.number().int().min(0).max(2000),
 });

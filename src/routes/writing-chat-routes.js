@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
+import { addWritingComment } from '../controllers/text-comment-controller.js';
 import { askWritingSelection, createWritingSession, explainWritingSelection, getWritingSession, listWritingSessions, listWritingTopics, sendWritingMessage, writingHistory } from '../controllers/writing-chat-controller.js';
 import { requireFeature } from '../middleware/require-feature.js';
 import { validateBody } from '../middleware/validate-body.js';
-import { conversationTitleSchema, writingMessageSchema, writingSelectionQuestionSchema, writingSelectionSchema, writingSessionSchema } from '../schemas/request-schemas.js';
+import { conversationTitleSchema, writingCommentSchema, writingMessageSchema, writingSelectionQuestionSchema, writingSelectionSchema, writingSessionSchema } from '../schemas/request-schemas.js';
 import { asyncHandler } from '../utils/async-handler.js';
 
 const router = Router();
@@ -33,6 +34,7 @@ router.route('/sessions/:id')
   .patch(validateBody(conversationTitleSchema), asyncHandler(writingHistory.rename))
   .delete(asyncHandler(writingHistory.remove));
 router.post('/sessions/:id/messages', messageLimit, validateBody(writingMessageSchema), asyncHandler(sendWritingMessage));
+router.post('/sessions/:id/comments', validateBody(writingCommentSchema), asyncHandler(addWritingComment));
 router.post('/sessions/:id/explain', selectionLimit, validateBody(writingSelectionSchema), asyncHandler(explainWritingSelection));
 router.post('/sessions/:id/ask-selection', messageLimit, validateBody(writingSelectionQuestionSchema), asyncHandler(askWritingSelection));
 

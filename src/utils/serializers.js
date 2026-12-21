@@ -73,6 +73,11 @@ function serializeArticleMetadata(value) {
   };
 }
 
+export function serializeTextComment(comment) {
+  const { source, start, quote, body, createdAt } = comment;
+  return { id: asId(comment), source, start, quote, body, createdAt: asIsoDate(createdAt) };
+}
+
 export function serializeArticle(article) {
   const value = asObject(article);
   const populatedUser = value.user?._id ? value.user : null;
@@ -84,6 +89,7 @@ export function serializeArticle(article) {
   return {
     ...serializeArticleMetadata(value),
     content: value.content,
+    comments: (value.comments || []).map(serializeTextComment),
     speechLanguage: detectSpeechLanguage(value.content),
     narrationProgress: progress?.sourceHash === sourceHash
       ? { queueIndex: progress.queueIndex, text: progress.text, offsetSeconds: progress.offsetSeconds,

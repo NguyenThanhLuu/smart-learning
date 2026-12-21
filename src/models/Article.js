@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { textCommentSchema } from './TextComment.js';
 
 const narrationProgressSchema = new mongoose.Schema({
   queueIndex: { type: Number, required: true, min: 0 },
@@ -19,6 +20,7 @@ const articleSchema = new mongoose.Schema(
       maxlength: 500,
     },
     normalizedTitle: { type: String },
+    comments: { type: [textCommentSchema], default: [] },
     content: {
       type: String,
       required: true,

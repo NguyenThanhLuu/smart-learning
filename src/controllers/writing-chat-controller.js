@@ -1,4 +1,5 @@
 import { WritingSession } from '../models/WritingSession.js';
+import { serializeTextComment } from '../utils/serializers.js';
 import { ApiError } from '../utils/api-error.js';
 import { generateGeminiJson } from '../utils/gemini-json.js';
 import { getWritingTopic, WRITING_TOPICS } from '../utils/writing-topics.js';
@@ -96,6 +97,7 @@ const STANDALONE_GREETING = /^(?:hello(?: there)?|hi(?: there)?|hey|good morning
 function serializeMessage(message) {
   return {
     id: message._id?.toString(),
+    comments: (message.comments || []).map(serializeTextComment),
     role: message.role,
     text: message.text,
     corrections: message.corrections || [],

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { addArticleComment } from "../controllers/text-comment-controller.js";
 
 import {
   createArticle,
@@ -29,6 +30,7 @@ import { validateBody } from "../middleware/validate-body.js";
 import { requireFeature } from "../middleware/require-feature.js";
 import {
   articleFullTranslationSchema,
+  articleCommentSchema,
   articleTranslationSchema,
   createArticleSchema,
   updateArticleSchema,
@@ -74,6 +76,7 @@ router.post(
   asyncHandler(punctuateYouTubeTranscript),
 );
 
+router.post("/:id/comments", validateBody(articleCommentSchema), asyncHandler(addArticleComment));
 router.post(
   "/:id/explain",
   translationLimit,

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { textCommentSchema } from './TextComment.js';
 
 const correctionSchema = new mongoose.Schema({
   original: { type: String, required: true, maxlength: 400 },
@@ -9,6 +10,7 @@ const correctionSchema = new mongoose.Schema({
 const messageSchema = new mongoose.Schema({
   role: { type: String, enum: ['user', 'assistant'], required: true },
   text: { type: String, required: true, maxlength: 12000 },
+  comments: { type: [textCommentSchema], default: [] },
   corrections: { type: [correctionSchema], default: [] },
   needsRewrite: { type: Boolean, default: false },
   correctedAnswer: { type: String, default: '', maxlength: 2000 },
