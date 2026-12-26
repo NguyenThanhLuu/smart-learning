@@ -127,12 +127,19 @@ export const speechSchema = z.object({
 });
 
 export const articleSpeechSchema = speechSchema.extend({
+  text: z.string().trim().min(1).max(14000),
   cachedOnly: z.boolean().optional(),
-});
+  stream: z.boolean().optional(),
+  edgeOnly: z.boolean().optional(),
+}).refine((value) => value.stream || value.text.length <= 1200, 'The speech section is too long.')
+  .refine((value) => !(value.stream && value.edgeOnly), 'Choose one speech mode.');
 
 export const articleNarrationProgressSchema = z.object({
   queueIndex: z.number().int().min(0),
-  text: z.string().trim().min(1).max(1200),
+  text: z.string().trim().min(1).max(14000),
+  audioId: z.string().regex(/^[a-f\d]{64}$/i).optional(),
+  provider: z.enum(['gemini', 'edge', 'browser']).optional(),
+  edgeText: z.string().trim().min(1).max(1200).optional(),
   offsetSeconds: z.number().finite().min(0),
   segmentIndex: z.number().int().min(0).optional(),
   audioStartSegmentIndex: z.number().int().min(0).optional(),

@@ -4,8 +4,10 @@ import { EdgeTTS } from 'node-edge-tts';
 import { Article } from '../src/models/Article.js';
 import { ArticleTranslationChunk } from '../src/models/ArticleTranslationChunk.js';
 import { generateArticleSpeech, generateTranslatedArticleSpeech } from '../src/controllers/speech-controller.js';
+import { resetLocalTtsQuota } from '../src/utils/gemini-tts-quota.js';
 
 test.beforeEach((context) => {
+  resetLocalTtsQuota();
   const settings = {
     GEMINI_API_KEY: 'test-key', GEMINI_TTS_MODEL: 'test-primary-tts',
     GEMINI_TTS_FALLBACK_MODEL: 'test-backup-tts', EDGE_TTS_ENABLED: 'true',

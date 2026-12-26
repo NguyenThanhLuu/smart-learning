@@ -3,7 +3,10 @@ import { textCommentSchema } from './TextComment.js';
 
 const narrationProgressSchema = new mongoose.Schema({
   queueIndex: { type: Number, required: true, min: 0 },
-  text: { type: String, required: true, maxlength: 1200 },
+  text: { type: String, required: true, maxlength: 14000 },
+  audioId: { type: String, maxlength: 64 },
+  provider: { type: String, enum: ['gemini', 'edge', 'browser'] },
+  edgeText: { type: String, maxlength: 1200 },
   offsetSeconds: { type: Number, required: true, min: 0 },
   segmentIndex: { type: Number, min: 0 },
   audioStartSegmentIndex: { type: Number, min: 0 },

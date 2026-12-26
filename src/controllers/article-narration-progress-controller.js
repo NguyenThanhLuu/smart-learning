@@ -18,6 +18,9 @@ export async function saveArticleNarrationProgress(request, response) {
     offsetSeconds: request.body.offsetSeconds,
     segmentIndex: request.body.segmentIndex,
     audioStartSegmentIndex: request.body.audioStartSegmentIndex,
+    audioId: request.body.audioId,
+    provider: request.body.provider,
+    edgeText: request.body.edgeText,
     sourceHash: createHash('sha256').update(article.content).digest('hex'),
   };
   await article.save();
@@ -27,6 +30,9 @@ export async function saveArticleNarrationProgress(request, response) {
     offsetSeconds: article.narrationProgress.offsetSeconds,
     ...(article.narrationProgress.segmentIndex != null ? { segmentIndex: article.narrationProgress.segmentIndex } : {}),
     ...(article.narrationProgress.audioStartSegmentIndex != null ? { audioStartSegmentIndex: article.narrationProgress.audioStartSegmentIndex } : {}),
+    ...(article.narrationProgress.audioId ? { audioId: article.narrationProgress.audioId } : {}),
+    ...(article.narrationProgress.provider ? { provider: article.narrationProgress.provider } : {}),
+    ...(article.narrationProgress.edgeText ? { edgeText: article.narrationProgress.edgeText } : {}),
   } });
 }
 

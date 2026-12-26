@@ -20,6 +20,7 @@ export async function getCachedVocabularySpeech(vocabulary, voice = 'en-US-AriaN
   }).select('audio mimeType edgeFormat edgeVoice');
   const audio = saved?.audio ? Buffer.from(saved.audio) : null;
   const mimeType = saved?.mimeType || WAV_MIME_TYPE;
+  if (mimeType !== MP3_MIME_TYPE) return null;
   if (mimeType === MP3_MIME_TYPE && saved?.edgeFormat !== EDGE_OUTPUT_FORMAT) return null;
   if (mimeType === MP3_MIME_TYPE && (saved?.edgeVoice || 'en-US-AriaNeural') !== resolveEdgeVoice('en-US', voice)) return null;
   return isValidSpeechAudio(audio, mimeType, MAX_AUDIO_BYTES) ? { audio, mimeType } : null;

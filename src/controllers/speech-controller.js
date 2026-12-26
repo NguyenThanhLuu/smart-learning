@@ -5,6 +5,9 @@ import { detectSpeechLanguage } from '../utils/speech-language.js';
 import { EDGE_VOICES, requestEdgeSpeech, resolveEdgeVoice } from '../utils/edge-speech.js';
 import { WAV_MIME_TYPE } from '../utils/speech-audio.js';
 import { ApiError } from '../utils/api-error.js';
+import { streamGeminiSpeech } from '../utils/gemini-tts-stream.js';
+import { once } from 'node:events';
+import { estimateSpeechTokens, reserveTtsQuota } from '../utils/gemini-tts-quota.js';
 
 const SPEECH_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const SHORT_SPEECH_ATTEMPT_MS = 7_000;
@@ -76,9 +79,10 @@ async function generateSpeechAudio(request, { article = false } = {}) {
   const language = request.speechLanguage || request.body.language || detectSpeechLanguage(request.body.text);
   const voice = resolveEdgeVoice(language, request.body.voice || request.user?.learningPreferences?.[language === 'vi-VN' ? 'edgeVietnameseVoice' : 'edgeEnglishVoice']);
   let quotaFailures = 0;
-  if (key && (article || ['en-US', 'vi-VN'].includes(language))) {
+  if (key && article && !request.body.edgeOnly) {
     for (const model of getSpeechModels()) {
       if (request.signal?.aborted) break;
+      if (!await reserveTtsQuota(model, estimateSpeechTokens(request.body.text))) continue;
       const result = await requestSpeech({
         key, model, text: request.body.text, language, signal: request.signal,
         timeoutMs: SHORT_SPEECH_ATTEMPT_MS,
@@ -140,6 +144,40 @@ export function generateShortSpeechAudio(text, voice) {
   return generateSpeechAudio({ body: { text, voice }, speechLanguage: 'en-US' });
 }
 
+async function streamArticleSpeech(request, response) {
+  const controller = new AbortController();
+  const close = () => { if (!response.writableEnded) controller.abort(); };
+  response.on('close', close);
+  const signal = request.signal ? AbortSignal.any([request.signal, controller.signal]) : controller.signal;
+  response.setHeader('Content-Type', 'text/event-stream');
+  response.setHeader('Cache-Control', 'no-cache, no-transform');
+  response.setHeader('X-Accel-Buffering', 'no');
+  response.flushHeaders?.();
+  const send = async (event) => {
+    if (signal.aborted) throw new Error('Speech request was cancelled.');
+    if (!response.write('data: ' + JSON.stringify(event) + '\n\n')) await once(response, 'drain', { signal });
+  };
+  const heartbeat = setInterval(() => {
+    if (!signal.aborted) response.write(': preparing audio\n\n');
+  }, 10000);
+  let completed = false;
+  try {
+    for await (const event of streamGeminiSpeech({
+      text: request.body.text, language: request.speechLanguage, signal,
+    })) {
+      await send(event);
+      if (event.type === 'complete') completed = true;
+    }
+    if (!completed) await send({ type: 'fallback' });
+  } catch {
+    if (!signal.aborted) await send({ type: 'error', message: 'Audio generation was interrupted. Please resume listening.' });
+  } finally {
+    clearInterval(heartbeat);
+    response.off('close', close);
+    response.end();
+  }
+}
+
 export async function generateArticleSpeech(request, response) {
   const article = await Article.findOne({ _id: request.params.id, user: request.user._id });
   if (!article) throw new ApiError(404, 'Article could not be loaded.');
@@ -152,6 +190,9 @@ export async function generateArticleSpeech(request, response) {
     response.status(204).end();
     return;
   }
+  if (request.body.stream) {
+    return streamArticleSpeech({ ...request, speechLanguage: articleLanguage }, response);
+  }
   const speech = await generateSpeechForResponse({ ...request, speechLanguage: articleLanguage }, response, { article: true });
   response.json({ data: speech });
 }
@@ -161,6 +202,9 @@ export async function generateTranslatedArticleSpeech(request, response) {
   const selection = request.body.text.replace(/\s+/gu, ' ');
   if (!text.replace(/\s+/gu, ' ').includes(selection)) {
     throw new ApiError(400, 'The spoken text must belong to the saved translation.');
+  }
+  if (request.body.stream) {
+    return streamArticleSpeech({ ...request, speechLanguage: language.speechTag }, response);
   }
   const speech = await generateSpeechForResponse({
     ...request, speechLanguage: language.speechTag,

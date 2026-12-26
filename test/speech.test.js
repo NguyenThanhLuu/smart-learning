@@ -8,8 +8,10 @@ import { ArticleNarrationChunk } from '../src/models/ArticleNarrationChunk.js';
 import { EdgeTTS } from 'node-edge-tts';
 import { requireFeature } from '../src/middleware/require-feature.js';
 import { speechSchema } from '../src/schemas/request-schemas.js';
+import { resetLocalTtsQuota } from '../src/utils/gemini-tts-quota.js';
 
 test.beforeEach((context) => {
+  resetLocalTtsQuota();
   const previousKey = process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_API_KEY;
   const previous = process.env.EDGE_TTS_ENABLED;
@@ -22,180 +24,25 @@ test.beforeEach((context) => {
   });
 });
 
-test('requests a single female voice and returns reusable WAV audio', async (context) => {
-  const previous = process.env.GEMINI_API_KEY;
-  process.env.GEMINI_API_KEY = 'test-key';
-  context.after(() => {
-    if (previous === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = previous;
+for (const [language, text, voice] of [
+  ['en-US', 'Hello world.', 'en-US-AriaNeural'],
+  ['vi-VN', 'Xin chào.', 'vi-VN-HoaiMyNeural'],
+  ['ja-JP', 'こんにちは。', 'ja-JP-NanamiNeural'],
+]) {
+  test('short speech uses Edge only for ' + language, async (context) => {
+    process.env.EDGE_TTS_ENABLED = 'true';
+    process.env.GEMINI_API_KEY = 'test-key';
+    context.mock.method(globalThis, 'fetch', () => assert.fail('Short speech must never call Gemini'));
+    context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+      assert.equal(this.lang, language);
+      assert.equal(this.voice, voice);
+      yield Buffer.from('ID3edge');
+    });
+    const response = { json(payload) { this.payload = payload; } };
+    await generateSpeech({ body: { text, language } }, response);
+    assert.equal(response.payload.data.mimeType, 'audio/mpeg');
   });
-  const audio = Buffer.from('RIFFsample').toString('base64');
-  context.mock.method(globalThis, 'fetch', async (_url, options) => {
-    assert.equal(options.headers['x-goog-api-key'], 'test-key');
-    const body = JSON.parse(options.body);
-    assert.equal(body.input[0].content[0].text, 'Hello world.');
-    assert.equal(body.generation_config.speech_config[0].voice, 'Kore');
-    return Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio }] }] });
-  });
-  const response = { json(payload) { this.payload = payload; } };
-  await generateSpeech({ body: { text: 'Hello world.' } }, response);
-  assert.deepEqual(response.payload.data, { audio, mimeType: 'audio/wav' });
-});
-
-test('asks the TTS model for native Vietnamese pronunciation', async (context) => {
-  const previous = process.env.GEMINI_API_KEY;
-  process.env.GEMINI_API_KEY = 'test-key';
-  context.after(() => {
-    if (previous === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = previous;
-  });
-  const audio = Buffer.from('RIFFsample').toString('base64');
-  context.mock.method(globalThis, 'fetch', async (_url, options) => {
-    const body = JSON.parse(options.body);
-    assert.match(body.input[0].content[0].annotations[0].style, /native Vietnamese/u);
-    return Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio }] }] });
-  });
-  const response = { json(payload) { this.payload = payload; } };
-  await generateSpeech({ body: { text: 'Xin chào, tôi đang đọc tiếng Việt.' } }, response);
-  assert.equal(response.payload.data.audio, audio);
-});
-
-test('speaking tutor can set the AI voice language for a bilingual reply', async (context) => {
-  const previous = process.env.GEMINI_API_KEY;
-  process.env.GEMINI_API_KEY = 'test-key';
-  context.after(() => {
-    if (previous === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = previous;
-  });
-  const audio = Buffer.from('RIFFsample').toString('base64');
-  context.mock.method(globalThis, 'fetch', async (_url, options) => {
-    const body = JSON.parse(options.body);
-    assert.match(body.input[0].content[0].annotations[0].style, /native Vietnamese/u);
-    return Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio }] }] });
-  });
-  const response = { json(payload) { this.payload = payload; } };
-  const body = speechSchema.parse({ text: 'Hello Lisa.', language: 'vi-VN' });
-  await generateSpeech({ body }, response);
-  assert.equal(response.payload.data.audio, audio);
-});
-
-test('switches to the other speech model immediately after a temporary failure', async (context) => {
-  const previous = process.env.GEMINI_API_KEY;
-  process.env.GEMINI_API_KEY = 'test-key';
-  context.after(() => {
-    if (previous === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = previous;
-  });
-  const models = [];
-  const audio = Buffer.from('RIFFsample').toString('base64');
-  context.mock.method(globalThis, 'fetch', async (_url, options) => {
-    models.push(JSON.parse(options.body).model);
-    return models.length === 1
-      ? Response.json({ error: { status: 'UNAVAILABLE' } }, { status: 503 })
-      : Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio }] }] });
-  });
-  const response = { json(payload) { this.payload = payload; } };
-  await generateSpeech({ body: { text: 'Hello world.' } }, response);
-  assert.deepEqual(models, [
-    'gemini-3.8-flash-tts',
-    'gemini-3.8-flash-lite-tts',
-  ]);
-  assert.equal(response.payload.data.audio, audio);
-});
-
-test('quota errors skip primary retries and try the TTS fallback', async (context) => {
-  const previous = process.env.GEMINI_API_KEY;
-  process.env.GEMINI_API_KEY = 'test-key';
-  context.after(() => {
-    if (previous === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = previous;
-  });
-  const models = [];
-  const audio = Buffer.from('RIFFsample').toString('base64');
-  context.mock.method(globalThis, 'fetch', async (_url, options) => {
-    models.push(JSON.parse(options.body).model);
-    return models.length === 1
-      ? Response.json({ error: { status: 'RESOURCE_EXHAUSTED' } }, { status: 429 })
-      : Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio }] }] });
-  });
-  const response = { json(payload) { this.payload = payload; } };
-  await generateSpeech({ body: { text: 'Hello world.' } }, response);
-  assert.deepEqual(models, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
-  assert.equal(response.payload.data.audio, audio);
-});
-
-test('short speech starts with Flash TTS before Flash-Lite', async (context) => {
-  const previous = process.env.GEMINI_API_KEY;
-  process.env.GEMINI_API_KEY = 'test-key';
-  context.after(() => {
-    if (previous === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = previous;
-  });
-  const models = [];
-  const audio = Buffer.from('RIFFsample').toString('base64');
-  context.mock.method(globalThis, 'fetch', async (_url, options) => {
-    models.push(JSON.parse(options.body).model);
-    return models.length === 1
-      ? Response.json({ error: { status: 'UNAVAILABLE' } }, { status: 503 })
-      : Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio }] }] });
-  });
-  const response = { json(payload) { this.payload = payload; } };
-  await generateSpeech({ body: { text: 'Hello world.' } }, response);
-  assert.deepEqual(models, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
-  assert.equal(response.payload.data.audio, audio);
-});
-
-test('two exhausted TTS models return a quota response without retrying either', async (context) => {
-  const previous = process.env.GEMINI_API_KEY;
-  process.env.GEMINI_API_KEY = 'test-key';
-  context.after(() => {
-    if (previous === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = previous;
-  });
-  const models = [];
-  context.mock.method(globalThis, 'fetch', async (_url, options) => {
-    models.push(JSON.parse(options.body).model);
-    return Response.json({ error: { status: 'RESOURCE_EXHAUSTED' } }, { status: 429 });
-  });
-  await assert.rejects(generateSpeech({ body: { text: 'Hello world.' } }, {}), { statusCode: 429 });
-  assert.deepEqual(models, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
-});
-
-test('invalid short audio tries each model once before returning an error', async (context) => {
-  const previous = process.env.GEMINI_API_KEY;
-  process.env.GEMINI_API_KEY = 'test-key';
-  context.after(() => {
-    if (previous === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = previous;
-  });
-  const models = [];
-  context.mock.method(globalThis, 'fetch', async (_url, options) => {
-    models.push(JSON.parse(options.body).model);
-    return Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: 'invalid' }] }] });
-  });
-  await assert.rejects(generateSpeech({ body: { text: 'Hello world.' } }, {}), { statusCode: 502 });
-  assert.deepEqual(models, [
-    'gemini-3.8-flash-tts',
-    'gemini-3.8-flash-lite-tts',
-  ]);
-});
-
-test('short speech tries the second model after a nontransient model error', async (context) => {
-  const previous = process.env.GEMINI_API_KEY;
-  process.env.GEMINI_API_KEY = 'test-key';
-  context.after(() => {
-    if (previous === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = previous;
-  });
-  const models = [];
-  context.mock.method(globalThis, 'fetch', async (_url, options) => {
-    models.push(JSON.parse(options.body).model);
-    return Response.json({ error: { status: 'INVALID_ARGUMENT' } }, { status: 400 });
-  });
-  await assert.rejects(generateSpeech({ body: { text: 'Hello world.' } }, {}), { statusCode: 502 });
-  assert.deepEqual(models, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
-});
-
+}
 test('full article narration requires permission and owned article text', async (context) => {
   const previousEdge = process.env.EDGE_TTS_ENABLED;
   process.env.EDGE_TTS_ENABLED = 'true';
@@ -287,7 +134,7 @@ test('cache-only article audio lookup does not call Gemini on a miss', async (co
   assert.equal(response.ended, true);
 });
 
-test('Edge TTS is the third source and returns MP3 after both Gemini models fail', async (context) => {
+test('short speech uses Edge directly even when both Gemini models are configured', async (context) => {
   process.env.EDGE_TTS_ENABLED = 'true';
   const previous = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'test-key';
@@ -306,7 +153,7 @@ test('Edge TTS is the third source and returns MP3 after both Gemini models fail
   });
   const response = { json(payload) { this.payload = payload; } };
   await generateSpeech({ body: { text: 'Hello there.' } }, response);
-  assert.deepEqual(models, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
+  assert.deepEqual(models, []);
   assert.deepEqual(response.payload.data, {
     audio: Buffer.from('ID3sample').toString('base64'), mimeType: 'audio/mpeg',
   });

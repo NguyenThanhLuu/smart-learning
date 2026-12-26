@@ -7,8 +7,10 @@ import { ArticleTranslationChunk } from '../src/models/ArticleTranslationChunk.j
 import { getSavedArticleTranslation } from '../src/controllers/article-ai-controller.js';
 import { saveTranslatedNarrationProgress } from '../src/controllers/article-narration-progress-controller.js';
 import { generateTranslatedArticleSpeech } from '../src/controllers/speech-controller.js';
+import { resetLocalTtsQuota } from '../src/utils/gemini-tts-quota.js';
 
 test.beforeEach((context) => {
+  resetLocalTtsQuota();
   const key = process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_API_KEY;
   context.after(() => {
