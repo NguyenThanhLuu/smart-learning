@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { EdgeTTS } from 'node-edge-tts';
+import { Article } from '../src/models/Article.js';
+import { ArticleTranslationChunk } from '../src/models/ArticleTranslationChunk.js';
+import { generateArticleSpeech, generateTranslatedArticleSpeech } from '../src/controllers/speech-controller.js';
+
+test.beforeEach((context) => {
+  const settings = {
+    GEMINI_API_KEY: 'test-key', GEMINI_TTS_MODEL: 'test-primary-tts',
+    GEMINI_TTS_FALLBACK_MODEL: 'test-backup-tts', EDGE_TTS_ENABLED: 'true',
+  };
+  for (const [name, value] of Object.entries(settings)) {
+    const previous = process.env[name];
+    process.env[name] = value;
+    context.after(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    });
+  }
+});
+
+for (const scenario of [
+  { name: 'English article', text: 'Read this English article.', handler: generateArticleSpeech },
+  { name: 'Vietnamese article', text: 'Xin chào, đây là bài viết tiếng Việt.', handler: generateArticleSpeech },
+  { name: 'Spanish translation', text: 'Esta es la traducción del artículo.', handler: generateTranslatedArticleSpeech },
+]) {
+  for (const successOn of [1, 2, 0]) {
+    test(scenario.name + ' uses ' + (successOn ? 'Gemini model ' + successOn : 'Edge after both Gemini attempts'), async (context) => {
+      const calls = [];
+      const wav = Buffer.from('RIFFsample').toString('base64');
+      context.mock.method(Article, 'findOne', async () => ({ content: scenario.text, title: 'Article' }));
+      context.mock.method(ArticleTranslationChunk, 'find', async () => [{ cursor: 0, text: scenario.text }]);
+      context.mock.method(globalThis, 'fetch', async (_url, options) => {
+        const body = JSON.parse(options.body);
+        calls.push(body.model);
+        assert.equal(body.input[0].content[0].text, scenario.text);
+        if (calls.length === successOn) {
+          return Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: wav }] }] });
+        }
+        return calls.length === 1 ? Response.json({ error: 'quota' }, { status: 429 })
+          : Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: 'invalid' }] }] });
+      });
+      context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+        calls.push('edge');
+        yield Buffer.from('ID3fallback');
+      });
+      const response = { json(payload) { this.data = payload.data; } };
+      await scenario.handler({
+        params: { id: 'article' }, user: { _id: 'owner', role: 'admin' },
+        headers: { 'x-native-language': 'es' }, body: { text: scenario.text },
+      }, response);
+      assert.deepEqual(calls, successOn === 1 ? ['test-primary-tts']
+        : successOn === 2 ? ['test-primary-tts', 'test-backup-tts']
+          : ['test-primary-tts', 'test-backup-tts', 'edge']);
+      assert.equal(response.data.mimeType, successOn ? 'audio/wav' : 'audio/mpeg');
+    });
+  }
+}
+
+test('cancelling full article speech after the first model prevents all fallback requests', async (context) => {
+  const controller = new AbortController();
+  const calls = [];
+  context.mock.method(Article, 'findOne', async () => ({ content: 'Hello world.' }));
+  context.mock.method(globalThis, 'fetch', async (_url, options) => {
+    calls.push(JSON.parse(options.body).model);
+    controller.abort();
+    throw new Error('Cancelled');
+  });
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', () => assert.fail('Must not start Edge after cancellation'));
+  await assert.rejects(generateArticleSpeech({
+    params: { id: 'article' }, user: { _id: 'owner' }, body: { text: 'Hello world.' }, signal: controller.signal,
+  }, {}), { statusCode: 499 });
+  assert.deepEqual(calls, ['test-primary-tts']);
+});

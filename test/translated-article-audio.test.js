@@ -8,6 +8,15 @@ import { getSavedArticleTranslation } from '../src/controllers/article-ai-contro
 import { saveTranslatedNarrationProgress } from '../src/controllers/article-narration-progress-controller.js';
 import { generateTranslatedArticleSpeech } from '../src/controllers/speech-controller.js';
 
+test.beforeEach((context) => {
+  const key = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  context.after(() => {
+    if (key === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = key;
+  });
+});
+
 test('translation listening position is saved separately and returned with the completed translation', async (context) => {
   const article = {
     title: 'History', content: 'Singapore became independent.',
@@ -34,7 +43,7 @@ test('translation listening position is saved separately and returned with the c
   );
 });
 
-test('completed native-language translation uses only its Edge voice', async (context) => {
+test('completed native-language translation tries both Gemini models before its selected Edge voice', async (context) => {
   const previousKey = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'test-key';
   context.after(() => {
@@ -43,8 +52,15 @@ test('completed native-language translation uses only its Edge voice', async (co
   });
   context.mock.method(Article, 'findOne', async () => ({ title: 'History', content: 'Singapore became independent.' }));
   context.mock.method(ArticleTranslationChunk, 'find', async () => [{ cursor: 0, text: 'Singapur se independizó.' }]);
-  context.mock.method(globalThis, 'fetch', () => assert.fail('Translated article audio must not call Gemini'));
+  const models = [];
+  context.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const body = JSON.parse(options.body);
+    models.push(body.model);
+    assert.match(body.input[0].content[0].annotations[0].style, /es-ES/);
+    return Response.json({ error: 'unavailable' }, { status: 503 });
+  });
   context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    assert.deepEqual(models, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
     assert.equal(this.lang, 'es-ES');
     assert.equal(this.voice, 'es-ES-ElviraNeural');
     yield Buffer.from('ID3spanish');

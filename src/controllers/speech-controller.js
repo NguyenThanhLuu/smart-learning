@@ -47,7 +47,7 @@ async function requestSpeech({ key, model, text, language, signal, timeoutMs, at
             ? 'Read in natural native Vietnamese with clear Vietnamese tones, warm female voice, and natural pacing.'
             : language === 'en-US'
               ? 'Clear General American English pronunciation, warm female voice, natural teaching pace.'
-              : 'Read the text naturally in its written language with clear pronunciation and a warm voice.' }],
+              : `Read the text naturally in ${language} with clear pronunciation and a warm voice.` }],
         }] }],
         response_format: { type: 'audio' },
         generation_config: { speech_config: [{ voice: 'Kore' }] },
@@ -76,7 +76,7 @@ async function generateSpeechAudio(request, { article = false } = {}) {
   const language = request.speechLanguage || request.body.language || detectSpeechLanguage(request.body.text);
   const voice = resolveEdgeVoice(language, request.body.voice || request.user?.learningPreferences?.[language === 'vi-VN' ? 'edgeVietnameseVoice' : 'edgeEnglishVoice']);
   let quotaFailures = 0;
-  if (key && !article && ['en-US', 'vi-VN'].includes(language)) {
+  if (key && (article || ['en-US', 'vi-VN'].includes(language))) {
     for (const model of getSpeechModels()) {
       if (request.signal?.aborted) break;
       const result = await requestSpeech({

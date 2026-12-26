@@ -10,9 +10,13 @@ import { requireFeature } from '../src/middleware/require-feature.js';
 import { speechSchema } from '../src/schemas/request-schemas.js';
 
 test.beforeEach((context) => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
   const previous = process.env.EDGE_TTS_ENABLED;
   process.env.EDGE_TTS_ENABLED = 'false';
   context.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
     if (previous === undefined) delete process.env.EDGE_TTS_ENABLED;
     else process.env.EDGE_TTS_ENABLED = previous;
   });
@@ -222,8 +226,13 @@ test('full article narration requires permission and owned article text', async 
     if (previous === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = previous;
   });
-  context.mock.method(globalThis, 'fetch', () => assert.fail('Full article audio must not call Gemini'));
+  const models = [];
+  context.mock.method(globalThis, 'fetch', async (_url, options) => {
+    models.push(JSON.parse(options.body).model);
+    return Response.json({ error: 'unavailable' }, { status: 503 });
+  });
   context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    assert.deepEqual(models, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
     assert.equal(this.voice, 'en-US-AriaNeural');
     yield Buffer.from('ID3article');
   });
@@ -254,7 +263,7 @@ test('article narration accepts text across timestamps without saving audio', as
     if (previous === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = previous;
   });
-  context.mock.method(globalThis, 'fetch', () => assert.fail('Full article audio must not call Gemini'));
+  context.mock.method(globalThis, 'fetch', async () => Response.json({ error: 'unavailable' }, { status: 503 }));
   context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
     yield Buffer.from('ID3article');
   });
