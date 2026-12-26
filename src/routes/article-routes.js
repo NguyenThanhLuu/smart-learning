@@ -26,6 +26,7 @@ import {
   saveArticleNarrationProgress,
   clearTranslatedNarrationProgress,
   saveTranslatedNarrationProgress,
+  saveTranslatedReadingProgress,
 } from "../controllers/article-narration-progress-controller.js";
 import { validateBody } from "../middleware/validate-body.js";
 import { requireFeature } from "../middleware/require-feature.js";
@@ -38,6 +39,7 @@ import {
   youtubeTranscriptSchema,
   articleSpeechSchema,
   articleNarrationProgressSchema,
+  translatedReadingProgressSchema,
   articleSelectionQuestionSchema,
   youtubePunctuationSchema,
   pdfResourceSchema,
@@ -125,6 +127,12 @@ router.post(
   translationLimit,
   validateBody(articleSpeechSchema),
   asyncHandler(generateTranslatedArticleSpeech),
+);
+router.patch(
+  "/:id/translated-reading-progress",
+  requireFeature("fullArticleTranslation"),
+  validateBody(translatedReadingProgressSchema),
+  asyncHandler(saveTranslatedReadingProgress),
 );
 router.patch(
   "/:id/translated-narration-progress",

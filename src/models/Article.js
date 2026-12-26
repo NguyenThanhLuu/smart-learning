@@ -40,6 +40,13 @@ const articleSchema = new mongoose.Schema(
     },
     narrationProgress: { type: narrationProgressSchema, default: null },
     translatedNarrationProgress: { type: narrationProgressSchema, default: null },
+    translatedReadingProgress: {
+      type: new mongoose.Schema({
+        segmentIndex: { type: Number, required: true, min: 0 },
+        sourceHash: { type: String, required: true },
+      }, { _id: false }),
+      default: null,
+    },
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

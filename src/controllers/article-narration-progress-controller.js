@@ -69,3 +69,19 @@ export async function clearTranslatedNarrationProgress(request, response) {
   if (!article) throw new ApiError(404, 'Article could not be loaded.');
   response.json({ data: { narrationProgress: null } });
 }
+
+export async function saveTranslatedReadingProgress(request, response) {
+  const { article, text: translation, language } = await getCompleteTranslatedArticle(request);
+  const { segmentIndex } = request.body;
+  const words = translation.trim().split(/\s+/u);
+  const segment = words.slice(segmentIndex * 65, (segmentIndex + 1) * 65).join(' ');
+  if (!segment || segment !== request.body.text.replace(/\s+/gu, ' ').trim()) {
+    throw new ApiError(400, 'The reading position must belong to the saved translation.');
+  }
+  article.translatedReadingProgress = {
+    segmentIndex,
+    sourceHash: createHash('sha256').update(JSON.stringify([translation, language.code])).digest('hex'),
+  };
+  await article.save();
+  response.json({ data: { segmentIndex } });
+}

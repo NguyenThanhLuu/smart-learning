@@ -145,6 +145,11 @@ export const articleNarrationProgressSchema = z.object({
   audioStartSegmentIndex: z.number().int().min(0).optional(),
 });
 
+export const translatedReadingProgressSchema = z.object({
+  segmentIndex: z.number().int().nonnegative(),
+  text: z.string().trim().min(1).max(14000),
+}).strict();
+
 export const vocabularySuggestionSchema = z.object({
   name: z.string().trim().min(1).max(200),
 });

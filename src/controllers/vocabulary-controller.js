@@ -2,7 +2,7 @@ import { Vocabulary } from '../models/Vocabulary.js';
 import { VocabularySpeech } from '../models/VocabularySpeech.js';
 import { ApiError } from '../utils/api-error.js';
 import { serializeVocabulary } from '../utils/serializers.js';
-import { generateVocabularySpeech, getCachedVocabularySpeech, vocabularySpeechHash } from '../utils/vocabulary-speech.js';
+import { generateVocabularySpeech, vocabularySpeechHash } from '../utils/vocabulary-speech.js';
 import { resolveEdgeVoice } from '../utils/edge-speech.js';
 
 export async function listVocabulary(request, response) {
@@ -69,6 +69,7 @@ export async function updateVocabulary(request, response) {
   }
 
   if (request.body.name) {
+    // Remove obsolete server audio created before device-only caching.
     await VocabularySpeech.deleteOne({
       vocabulary: vocabulary._id,
       user: request.user._id,
@@ -98,13 +99,8 @@ export async function getVocabularySpeech(request, response) {
   const vocabulary = await Vocabulary.findOne({ _id: request.params.id, user: request.user._id });
   if (!vocabulary) throw new ApiError(404, 'Vocabulary could not be loaded.');
   response.setHeader('Cache-Control', 'private, no-store');
-  if (typeof request.query.text === 'string' && vocabularySpeechHash(request.query.text) !== vocabularySpeechHash(vocabulary.name)) {
-    return response.status(204).end();
-  }
-  const voice = resolveEdgeVoice('en-US', request.query.voice || request.user.learningPreferences?.edgeEnglishVoice);
-  const speech = await getCachedVocabularySpeech(vocabulary, voice);
-  if (!speech) return response.status(204).end();
-  response.type(speech.mimeType).send(speech.audio);
+  // Older clients probe this endpoint before POST. No server audio is retained.
+  response.status(204).end();
 }
 
 export async function createVocabularySpeech(request, response) {

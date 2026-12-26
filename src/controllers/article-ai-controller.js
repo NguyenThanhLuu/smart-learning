@@ -156,10 +156,14 @@ export async function getSavedArticleTranslation(request, response) {
   const progress = translatedParts.length === chunks.length && translationText
     ? article.translatedNarrationProgress : null;
   const translationHash = createHash('sha256').update(translationText).digest('hex');
+  const readingHash = createHash('sha256').update(JSON.stringify([translationText, context.language.code])).digest('hex');
   response.json({ data: {
     text: translationText,
     nextCursor: translatedParts.length === chunks.length ? null : translatedParts.length,
     totalChunks: chunks.length,
+    readingProgress: translatedParts.length === chunks.length &&
+      article.translatedReadingProgress?.sourceHash === readingHash
+      ? { segmentIndex: article.translatedReadingProgress.segmentIndex } : null,
     ...(translatedParts.length === chunks.length ? { narrationProgress: progress?.sourceHash === translationHash
       ? { queueIndex: progress.queueIndex, text: progress.text, offsetSeconds: progress.offsetSeconds,
         ...(progress.segmentIndex != null ? { segmentIndex: progress.segmentIndex } : {}),

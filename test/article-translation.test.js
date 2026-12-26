@@ -70,8 +70,9 @@ test('translates an owned article without sending timestamps to Gemini', async (
   assert.equal(savedPart.sourceHash.length, 64);
   const savedResponse = { json(payload) { this.payload = payload; } };
   await getSavedArticleTranslation({ params: { id: 'article-id' }, user: { _id: 'user-id', role: 'admin' } }, savedResponse);
-  const { narrationProgress, ...savedData } = savedResponse.payload.data;
+  const { narrationProgress, readingProgress, ...savedData } = savedResponse.payload.data;
   assert.equal(narrationProgress, null);
+  assert.equal(readingProgress, null);
   assert.deepEqual(savedData, {
     text: 'Xin chào. Bạn khỏe không?',
     nextCursor: null,
@@ -139,6 +140,7 @@ test('resumes a partially saved translation from the next article chunk', async 
     text: 'Phần đầu tiên.',
     nextCursor: 1,
     totalChunks: 2,
+    readingProgress: null,
   });
 });
 
@@ -195,7 +197,7 @@ test('does not reuse a translation after the article content changes', async (co
   assert.equal(response.payload.data.text, 'Xin chào.');
   content = '0:00\tA different article.';
   await getSavedArticleTranslation(request, response);
-  assert.deepEqual(response.payload.data, { text: '', nextCursor: 0, totalChunks: 1 });
+  assert.deepEqual(response.payload.data, { text: '', nextCursor: 0, totalChunks: 1, readingProgress: null });
 });
 
 test('keeps full article translations separate for each native language', async (context) => {

@@ -1,170 +1,121 @@
 import assert from 'node:assert/strict';
-import { mock, test } from 'node:test';
+import test from 'node:test';
+import { EdgeTTS } from 'node-edge-tts';
 
 import { Vocabulary } from '../src/models/Vocabulary.js';
 import { VocabularySpeech } from '../src/models/VocabularySpeech.js';
-import { EdgeTTS } from 'node-edge-tts';
-import { getVocabularySpeech } from '../src/controllers/vocabulary-controller.js';
-import { generateVocabularySpeech, getCachedVocabularySpeech, vocabularySpeechHash } from '../src/utils/vocabulary-speech.js';
-import { EDGE_OUTPUT_FORMAT } from '../src/utils/edge-speech.js';
+import { createVocabularySpeech, getVocabularySpeech } from '../src/controllers/vocabulary-controller.js';
+import { generateVocabularySpeech, vocabularySpeechHash } from '../src/utils/vocabulary-speech.js';
 
 const word = { _id: 'word-1', user: 'user-1', name: 'Hello' };
 const audio = Buffer.from('ID3audio');
+const request = (body = { text: word.name }) => ({
+  params: { id: word._id }, user: { _id: word.user }, body,
+});
+const response = () => ({
+  setHeader(name, value) { this.headers ||= {}; this.headers[name] = value; },
+  type(value) { this.mimeType = value; return this; },
+  send(value) { this.body = value; },
+  status(value) { this.statusCode = value; return this; },
+  end() { this.ended = true; },
+});
 
-test('the same vocabulary text has one stable audio cache key', () => {
+test.beforeEach((context) => {
+  const previous = { GEMINI_API_KEY: process.env.GEMINI_API_KEY, EDGE_TTS_ENABLED: process.env.EDGE_TTS_ENABLED };
+  process.env.GEMINI_API_KEY = 'test-key';
+  process.env.EDGE_TTS_ENABLED = 'true';
+  context.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  for (const method of ['findOne', 'updateOne', 'create']) {
+    const operation = context.mock.method(VocabularySpeech, method, () => assert.fail('Vocabulary audio must not access MongoDB.'));
+    context.after(() => assert.equal(operation.mock.callCount(), 0));
+  }
+  context.mock.method(globalThis, 'fetch', () => assert.fail('Vocabulary must not call Gemini.'));
+});
+
+test('vocabulary text comparison stays insensitive to case and whitespace', () => {
   assert.equal(vocabularySpeechHash(' Hello '), vocabularySpeechHash('hello'));
   assert.notEqual(vocabularySpeechHash('hello'), vocabularySpeechHash('goodbye'));
 });
 
-test('saved audio is read only for the current word and its owner', async () => {
-  const find = mock.method(VocabularySpeech, 'findOne', () => ({ select: async () => ({ audio, mimeType: 'audio/mpeg', edgeFormat: EDGE_OUTPUT_FORMAT }) }));
-  try {
-    assert.deepEqual(await getCachedVocabularySpeech(word), { audio, mimeType: 'audio/mpeg' });
-    assert.deepEqual(find.mock.calls[0].arguments[0], {
-      vocabulary: word._id,
-      user: word.user,
-      textHash: vocabularySpeechHash(word.name),
-    });
-  } finally {
-    find.mock.restore();
-  }
-});
-
-test('corrupt or missing audio is ignored', async () => {
-  const find = mock.method(VocabularySpeech, 'findOne', () => ({ select: async () => ({ audio: Buffer.from('bad') }) }));
-  try {
-    assert.equal(await getCachedVocabularySpeech(word), null);
-  } finally {
-    find.mock.restore();
-  }
-});
-
-test('a saved AI voice is reused without calling a model', async () => {
-  const find = mock.method(VocabularySpeech, 'findOne', () => ({ select: async () => ({ audio, mimeType: 'audio/mpeg', edgeFormat: EDGE_OUTPUT_FORMAT }) }));
-  const fetch = mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected AI call'); });
-  try {
-    assert.deepEqual(await generateVocabularySpeech(word), { audio, mimeType: 'audio/mpeg' });
-    assert.equal(fetch.mock.callCount(), 0);
-  } finally {
-    find.mock.restore();
-    fetch.mock.restore();
-  }
-});
-
-test('new AI audio is saved for the requested word and owner', async () => {
-  const previousKey = process.env.GEMINI_API_KEY;
-  process.env.GEMINI_API_KEY = 'test-key';
-  const findAudio = mock.method(VocabularySpeech, 'findOne', () => ({ select: async () => null }));
-  const findWord = mock.method(Vocabulary, 'findOne', () => ({ select: async () => ({ name: word.name }) }));
-  const save = mock.method(VocabularySpeech, 'updateOne', async () => ({}));
-  const fetch = mock.method(globalThis, 'fetch', () => assert.fail('Vocabulary must not call Gemini'));
-  const edge = mock.method(EdgeTTS.prototype, 'streamAudio', async function* () { yield audio; });
-  try {
-    assert.deepEqual(await generateVocabularySpeech(word), { audio, mimeType: 'audio/mpeg' });
-    assert.deepEqual(findWord.mock.calls[0].arguments[0], { _id: word._id, user: word.user });
-    const [filter, update, options] = save.mock.calls[0].arguments;
-    assert.deepEqual(filter, { vocabulary: word._id, user: word.user });
-    assert.equal(update.$set.textHash, vocabularySpeechHash(word.name));
-    assert.deepEqual(update.$set.audio, audio);
-    assert.equal(update.$set.mimeType, 'audio/mpeg');
-    assert.equal(options.upsert, true);
-    assert.equal(fetch.mock.callCount(), 0);
-  } finally {
-    findAudio.mock.restore();
-    findWord.mock.restore();
-    edge.mock.restore();
-    save.mock.restore();
-    fetch.mock.restore();
-    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = previousKey;
-  }
-});
-
-test('saved MP3 audio is returned for the same owner without generating it again', async () => {
-  const mp3 = Buffer.from('ID3saved-audio');
-  const find = mock.method(VocabularySpeech, 'findOne', () => ({
-    select: async () => ({ audio: mp3, mimeType: 'audio/mpeg', edgeFormat: EDGE_OUTPUT_FORMAT }),
-  }));
-  const fetch = mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected AI call'); });
-  try {
-    assert.deepEqual(await generateVocabularySpeech(word), { audio: mp3, mimeType: 'audio/mpeg' });
-    assert.equal(fetch.mock.callCount(), 0);
-  } finally {
-    find.mock.restore();
-    fetch.mock.restore();
-  }
-});
-
-test('older 48 kbps Edge audio is regenerated instead of reused', async () => {
-  const mp3 = Buffer.from('ID3old-audio');
-  const find = mock.method(VocabularySpeech, 'findOne', () => ({
-    select: async () => ({ audio: mp3, mimeType: 'audio/mpeg' }),
-  }));
-  try {
-    assert.equal(await getCachedVocabularySpeech(word), null);
-  } finally {
-    find.mock.restore();
-  }
-});
-
-test('a saved Edge word is not reused for a different selected reader', async () => {
-  const mp3 = Buffer.from('ID3saved-audio');
-  const find = mock.method(VocabularySpeech, 'findOne', () => ({
-    select: async () => ({ audio: mp3, mimeType: 'audio/mpeg', edgeFormat: EDGE_OUTPUT_FORMAT,
-      edgeVoice: 'en-US-AriaNeural' }),
-  }));
-  try {
-    assert.equal(await getCachedVocabularySpeech(word, 'en-US-GuyNeural'), null);
-    assert.deepEqual(await getCachedVocabularySpeech(word, 'en-US-AriaNeural'), { audio: mp3, mimeType: 'audio/mpeg' });
-  } finally {
-    find.mock.restore();
-  }
-});
-
-test('new Edge MP3 is saved for only the requested vocabulary and user', async (context) => {
-  const previousKey = process.env.GEMINI_API_KEY;
-  const previousEdge = process.env.EDGE_TTS_ENABLED;
-  delete process.env.GEMINI_API_KEY;
-  process.env.EDGE_TTS_ENABLED = 'true';
-  context.after(() => {
-    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = previousKey;
-    if (previousEdge === undefined) delete process.env.EDGE_TTS_ENABLED;
-    else process.env.EDGE_TTS_ENABLED = previousEdge;
-  });
-  const mp3 = Buffer.from('ID3generated-audio');
-  context.mock.method(VocabularySpeech, 'findOne', () => ({ select: async () => null }));
-  context.mock.method(Vocabulary, 'findOne', () => ({ select: async () => ({ name: word.name }) }));
-  const save = context.mock.method(VocabularySpeech, 'updateOne', async () => ({}));
-  context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
-    assert.equal(this.voice, 'en-US-GuyNeural');
-    yield mp3;
-  });
-  assert.deepEqual(await generateVocabularySpeech(word, 'en-US-GuyNeural'), { audio: mp3, mimeType: 'audio/mpeg' });
-  const [filter, update] = save.mock.calls[0].arguments;
-  assert.deepEqual(filter, { vocabulary: word._id, user: word.user });
-  assert.deepEqual(update.$set.audio, mp3);
-  assert.equal(update.$set.mimeType, 'audio/mpeg');
-  assert.equal(update.$set.edgeFormat, EDGE_OUTPUT_FORMAT);
-  assert.equal(update.$set.edgeVoice, 'en-US-GuyNeural');
-});
-
-test('a second device receives saved MP3 from the owned vocabulary endpoint', async (context) => {
-  const mp3 = Buffer.from('ID3saved-audio');
+test('legacy cache probes return empty without reading MongoDB audio or calling Edge', async (context) => {
   context.mock.method(Vocabulary, 'findOne', async (filter) => {
     assert.deepEqual(filter, { _id: word._id, user: word.user });
     return word;
   });
-  context.mock.method(VocabularySpeech, 'findOne', () => ({
-    select: async () => ({ audio: mp3, mimeType: 'audio/mpeg', edgeFormat: EDGE_OUTPUT_FORMAT }),
-  }));
-  const response = {
-    setHeader(name, value) { this.headers ||= {}; this.headers[name] = value; },
-    type(value) { this.mimeType = value; return this; },
-    send(value) { this.body = value; },
-  };
-  await getVocabularySpeech({ params: { id: word._id }, user: { _id: word.user }, query: { text: word.name } }, response);
-  assert.equal(response.mimeType, 'audio/mpeg');
-  assert.deepEqual(response.body, mp3);
-  assert.equal(response.headers['Cache-Control'], 'private, no-store');
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', () => assert.fail('A cache probe must not generate audio.'));
+  const result = response();
+  await getVocabularySpeech(request(), result);
+  assert.equal(result.statusCode, 204);
+  assert.equal(result.body, undefined);
+  assert.equal(result.headers['Cache-Control'], 'private, no-store');
+});
+
+test('each uncached request generates Edge MP3 without storing or reusing database audio', async (context) => {
+  const find = context.mock.method(Vocabulary, 'findOne', async (filter) => {
+    assert.deepEqual(filter, { _id: word._id, user: word.user });
+    return word;
+  });
+  const edge = context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    assert.equal(this.lang, 'en-US');
+    yield audio;
+  });
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const result = response();
+    await createVocabularySpeech(request(), result);
+    assert.equal(result.mimeType, 'audio/mpeg');
+    assert.deepEqual(result.body, audio);
+    assert.equal(result.headers['Cache-Control'], 'private, no-store');
+  }
+  assert.equal(edge.mock.callCount(), 2);
+  assert.equal(find.mock.callCount(), 2);
+});
+
+test('pronunciation honors the selected Edge reader', async (context) => {
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    assert.equal(this.voice, 'en-US-GuyNeural');
+    yield audio;
+  });
+  assert.deepEqual(await generateVocabularySpeech(word, 'en-US-GuyNeural'), { audio, mimeType: 'audio/mpeg' });
+});
+
+test('pronunciation endpoints reject another account before generating audio', async (context) => {
+  context.mock.method(Vocabulary, 'findOne', async (filter) => {
+    assert.equal(filter.user, 'another-user');
+    return null;
+  });
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', () => assert.fail('An unowned word must not generate audio.'));
+  for (const endpoint of [createVocabularySpeech, getVocabularySpeech]) {
+    await assert.rejects(endpoint({ ...request(), user: { _id: 'another-user' } }, response()), { statusCode: 404 });
+  }
+});
+
+test('a stale word name is not pronounced after an edit', async (context) => {
+  context.mock.method(Vocabulary, 'findOne', async () => ({ ...word, name: 'Goodbye' }));
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', () => assert.fail('A stale request must not generate audio.'));
+  const result = response();
+  await createVocabularySpeech(request(), result);
+  assert.equal(result.statusCode, 204);
+});
+
+test('both Edge failures return no audio so the device can speak and retry Edge next time', async (context) => {
+  context.mock.method(Vocabulary, 'findOne', async () => word);
+  const edge = context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () {
+    throw new Error('Edge is unavailable.');
+  });
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const result = response();
+    await createVocabularySpeech(request(), result);
+    assert.equal(result.statusCode, 204);
+  }
+  assert.equal(edge.mock.callCount(), 4);
+});
+
+test('invalid Edge audio is never returned as a cacheable pronunciation', async (context) => {
+  context.mock.method(EdgeTTS.prototype, 'streamAudio', async function* () { yield Buffer.from('invalid-audio'); });
+  assert.equal(await generateVocabularySpeech(word), null);
 });
