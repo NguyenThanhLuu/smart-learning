@@ -36,12 +36,13 @@ async function* events(body, signal) {
   }
 }
 
-export async function* streamGeminiSpeech({ text, language, signal }) {
+export async function* streamGeminiSpeech({ text, language, signal, fallbackOnly = false }) {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return;
   const tokens = estimateSpeechTokens(text);
   if (tokens > 7000) throw new Error('The speech block is too large.');
-  for (const model of speechModels()) {
+  const models = speechModels();
+  for (const model of (fallbackOnly ? models.slice(1) : models)) {
     if (signal.aborted) throw signal.reason;
     const reservedAt = Date.now();
     const reservationId = randomUUID();
@@ -94,7 +95,10 @@ export async function* streamGeminiSpeech({ text, language, signal }) {
         if (!bytes && audio.subarray(0, 4).toString() === 'RIFF') throw new Error('Unexpected speech format.');
         bytes += audio.length;
         if (bytes > 30 * 1024 * 1024) throw new Error('Speech audio is too large.');
-        yield { type: 'audio', audio: audio.toString('base64'), model, sampleRate: 24000 };
+        // Keep individual SSE packets small on memory-constrained clients.
+        for (let at = 0; at < audio.length; at += 48000) {
+          yield { type: 'audio', audio: audio.subarray(at, at + 48000).toString('base64'), model, sampleRate: 24000 };
+        }
       }
       if (!bytes || !completed || bytes % 2) throw new Error('The speech stream did not complete.');
       yield { type: 'complete', model, duration: bytes / 48000 };
@@ -103,7 +107,10 @@ export async function* streamGeminiSpeech({ text, language, signal }) {
       if (signal.aborted) throw error;
       console.warn('Article TTS stream failed', { model, errorName: error.name, partialAudio: bytes > 0 });
       // Never concatenate a fresh model's audio onto a partial generation.
-      if (bytes) throw error;
+      if (bytes) {
+        error.retryWithFallback = !fallbackOnly && model === models[0] && models.length > 1;
+        throw error;
+      }
     } finally {
       clearTimeout(timer);
       clearTimeout(total);

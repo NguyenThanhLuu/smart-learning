@@ -163,14 +163,15 @@ async function streamArticleSpeech(request, response) {
   let completed = false;
   try {
     for await (const event of streamGeminiSpeech({
-      text: request.body.text, language: request.speechLanguage, signal,
+      text: request.body.text, language: request.speechLanguage, signal, fallbackOnly: request.body.fallbackOnly === true,
     })) {
       await send(event);
       if (event.type === 'complete') completed = true;
     }
     if (!completed) await send({ type: 'fallback' });
-  } catch {
-    if (!signal.aborted) await send({ type: 'error', message: 'Audio generation was interrupted. Please resume listening.' });
+  } catch (error) {
+    if (!signal.aborted) await send({ type: 'error', message: 'Audio generation was interrupted. Please resume listening.',
+      retryWithFallback: error.retryWithFallback === true });
   } finally {
     clearInterval(heartbeat);
     response.off('close', close);

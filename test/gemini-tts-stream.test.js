@@ -60,8 +60,31 @@ test('tries each available Gemini model once and signals Edge fallback after bot
 test('an interrupted partial generation never appends another model voice', async (context) => {
   let calls = 0;
   context.mock.method(globalThis, 'fetch', async () => { calls += 1; return speechStream(false); });
-  await assert.rejects(Array.fromAsync(streamGeminiSpeech({ text: 'Hello.', language: 'en-US', signal: signal() })), /complete/);
+  await assert.rejects(Array.fromAsync(streamGeminiSpeech({ text: 'Hello.', language: 'en-US', signal: signal() })),
+    (error) => error.retryWithFallback === true && /complete/.test(error.message));
   assert.equal(calls, 1);
+});
+
+test('partial stream recovery tries only the secondary model and cannot repeat the primary', async (context) => {
+  const models = [];
+  context.mock.method(globalThis, 'fetch', async (_url, options) => {
+    models.push(JSON.parse(options.body).model);
+    return speechStream();
+  });
+  const events = await Array.fromAsync(streamGeminiSpeech({ text: 'Remaining text.', language: 'en-US', signal: signal(), fallbackOnly: true }));
+  assert.deepEqual(models, ['secondary']);
+  assert.equal(events.at(-1).type, 'complete');
+});
+
+test('large upstream audio deltas are split into small client packets without losing bytes', async (context) => {
+  const source = Buffer.alloc(200000, 3);
+  context.mock.method(globalThis, 'fetch', async () => new Response(
+    packet({ event_type: 'step.delta', delta: { type: 'audio', data: source.toString('base64') } }) +
+    packet({ event_type: 'interaction.completed' }), { headers: { 'Content-Type': 'text/event-stream' } }));
+  const events = await Array.fromAsync(streamGeminiSpeech({ text: 'Hello.', language: 'en-US', signal: signal() }));
+  const parts = events.filter((event) => event.type === 'audio').map((event) => Buffer.from(event.audio, 'base64'));
+  assert.ok(parts.every((part) => part.length <= 48000));
+  assert.deepEqual(Buffer.concat(parts), source);
 });
 
 test('rolling RPM and input-token quotas are shared between owners using the same model', async () => {
