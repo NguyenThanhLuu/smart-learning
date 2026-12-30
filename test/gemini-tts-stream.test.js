@@ -6,6 +6,7 @@ import { generateArticleSpeech } from '../src/controllers/speech-controller.js';
 import { Article } from '../src/models/Article.js';
 import { articleSpeechSchema, articleNarrationProgressSchema } from '../src/schemas/request-schemas.js';
 import { EventEmitter } from 'node:events';
+import { GEMINI_TTS_VOICES } from '../src/utils/gemini-tts-voices.js';
 
 
 
@@ -40,11 +41,44 @@ test('large text reaches one Gemini request and audio deltas are relayed before 
     assert.equal(body.stream, true);
     assert.equal(body.input[0].content[0].text, text);
     assert.equal(body.response_format.mime_type, 'audio/l16');
+    assert.deepEqual(body.generation_config.speech_config, [{ voice: 'Gacrux' }]);
     return speechStream();
   });
   const events = await Array.fromAsync(streamGeminiSpeech({ text, language: 'en-US', signal: signal() }));
   assert.deepEqual(models, ['primary']);
   assert.deepEqual(events.map((event) => event.type), ['audio', 'complete']);
+  assert.ok(events.every((event) => event.voice === 'Gacrux'));
+});
+
+for (const voice of GEMINI_TTS_VOICES) {
+  for (const language of ['en-US', 'vi-VN']) {
+    test(`${voice} remains the sole voice across both streaming models in ${language}`, async (context) => {
+      const models = [];
+      context.mock.method(globalThis, 'fetch', async (_url, options) => {
+        const body = JSON.parse(options.body);
+        models.push(body.model);
+        assert.deepEqual(body.generation_config.speech_config, [{ voice }]);
+        const style = body.input[0].content[0].annotations[0].style;
+        assert.ok(style.includes(language));
+        assert.match(style, /one consistent speaker/);
+        assert.doesNotMatch(style, /female|male/i);
+        return models.length === 1 ? Response.json({}, { status: 503 }) : speechStream();
+      });
+      const events = await Array.fromAsync(streamGeminiSpeech({
+        text: 'Read this text.', language, signal: signal(), geminiTtsVoice: voice,
+      }));
+      assert.deepEqual(models, ['primary', 'secondary']);
+      assert.ok(events.length > 0 && events.every((event) => event.voice === voice));
+    });
+  }
+}
+
+test('unsupported narration voices are rejected before any upstream request', async (context) => {
+  context.mock.method(globalThis, 'fetch', () => assert.fail('Invalid voices must not reach Gemini.'));
+  await assert.rejects(Array.fromAsync(streamGeminiSpeech({
+    text: 'Hello.', language: 'en-US', signal: signal(), geminiTtsVoice: 'Unknown',
+  })), { statusCode: 400 });
+  assert.equal(articleSpeechSchema.safeParse({ text: 'Hello.', stream: true, geminiTtsVoice: 'Unknown' }).success, false);
 });
 
 test('tries each available Gemini model once and signals Edge fallback after both failures', async (context) => {
@@ -71,9 +105,10 @@ test('partial stream recovery tries only the secondary model and cannot repeat t
     models.push(JSON.parse(options.body).model);
     return speechStream();
   });
-  const events = await Array.fromAsync(streamGeminiSpeech({ text: 'Remaining text.', language: 'en-US', signal: signal(), fallbackOnly: true }));
+  const events = await Array.fromAsync(streamGeminiSpeech({ text: 'Remaining text.', language: 'en-US', signal: signal(), fallbackOnly: true, geminiTtsVoice: 'Charon' }));
   assert.deepEqual(models, ['secondary']);
   assert.equal(events.at(-1).type, 'complete');
+  assert.ok(events.every((event) => event.voice === 'Charon'));
 });
 
 test('large upstream audio deltas are split into small client packets without losing bytes', async (context) => {

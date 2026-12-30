@@ -22,6 +22,7 @@ function createResponseRecorder() {
 
 test('saves validated learning preferences on the authenticated account', async () => {
   const preferences = learningPreferencesSchema.parse({
+    geminiTtsVoice: 'Orus',
     edgeEnglishSpeechRate: 0.75, edgeVietnameseSpeechRate: 1.2, nativeLanguage: 'fr',
     edgeEnglishVoice: 'en-US-GuyNeural', edgeVietnameseVoice: 'vi-VN-NamMinhNeural',
     backgroundMusicEnabled: true, backgroundMusicVolume: 0.35,
@@ -34,6 +35,20 @@ test('saves validated learning preferences on the authenticated account', async 
   assert.deepEqual(response.payload.data.learningPreferences, preferences);
   assert.equal(learningPreferencesSchema.safeParse({ ...preferences, edgeEnglishSpeechRate: 2 }).success, false);
   assert.equal(learningPreferencesSchema.safeParse({ ...preferences, edgeVietnameseVoice: 'en-US-GuyNeural' }).success, false);
+  assert.equal(learningPreferencesSchema.safeParse({ ...preferences, geminiTtsVoice: 'Unknown' }).success, false);
+});
+
+test('legacy preference updates preserve the saved full article voice and other account settings', async () => {
+  const user = { _id: new mongoose.Types.ObjectId(), learningPreferences: {
+    geminiTtsVoice: 'Charon', edgeEnglishVoice: 'en-US-JennyNeural', backgroundMusicVolume: 0.4,
+  }, async save() {} };
+  const response = createResponseRecorder();
+  await updateLearningPreferences({ user, body: learningPreferencesSchema.parse({
+    edgeEnglishSpeechRate: 1, edgeVietnameseSpeechRate: 1, nativeLanguage: 'vi',
+  }) }, response);
+  assert.equal(response.payload.data.learningPreferences.geminiTtsVoice, 'Charon');
+  assert.equal(response.payload.data.learningPreferences.edgeEnglishVoice, 'en-US-JennyNeural');
+  assert.equal(response.payload.data.learningPreferences.backgroundMusicVolume, 0.4);
 });
 
 test('account listing excludes admin users at the database query', async () => {

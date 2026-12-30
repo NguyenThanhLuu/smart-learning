@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { detectSpeechLanguage } from './speech-language.js';
+import { DEFAULT_GEMINI_TTS_VOICE, GEMINI_TTS_VOICES } from './gemini-tts-voices.js';
 
 function asObject(document) {
   return typeof document?.toObject === 'function'
@@ -25,6 +26,8 @@ export function serializeUser(user) {
     role: value.role || 'user',
     isActive: value.isActive !== false,
     learningPreferences: {
+      geminiTtsVoice: GEMINI_TTS_VOICES.includes(value.learningPreferences?.geminiTtsVoice)
+        ? value.learningPreferences.geminiTtsVoice : DEFAULT_GEMINI_TTS_VOICE,
       edgeEnglishSpeechRate: value.learningPreferences?.edgeEnglishSpeechRate ?? 1,
       edgeVietnameseSpeechRate: value.learningPreferences?.edgeVietnameseSpeechRate ?? 1,
       edgeEnglishVoice: value.learningPreferences?.edgeEnglishVoice ?? 'en-US-AriaNeural',

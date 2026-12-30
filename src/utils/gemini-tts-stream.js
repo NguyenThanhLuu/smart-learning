@@ -1,5 +1,6 @@
 import { estimateSpeechTokens, reserveTtsQuota, blockTtsModel, millisecondsUntilTtsReset, settleTtsTokens } from './gemini-tts-quota.js';
 import { randomUUID } from 'node:crypto';
+import { geminiSpeechStyle, resolveGeminiTtsVoice } from './gemini-tts-voices.js';
 
 export function speechModels() {
   const primary = process.env.GEMINI_TTS_MODEL?.trim() || 'gemini-3.8-flash-tts';
@@ -36,7 +37,8 @@ async function* events(body, signal) {
   }
 }
 
-export async function* streamGeminiSpeech({ text, language, signal, fallbackOnly = false }) {
+export async function* streamGeminiSpeech({ text, language, signal, fallbackOnly = false, geminiTtsVoice }) {
+  const voice = resolveGeminiTtsVoice(geminiTtsVoice);
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return;
   const tokens = estimateSpeechTokens(text);
@@ -60,9 +62,9 @@ export async function* streamGeminiSpeech({ text, language, signal, fallbackOnly
         body: JSON.stringify({
           model, stream: true, store: false,
           input: [{ type: 'user_input', content: [{ type: 'text', text,
-            annotations: [{ type: 'speech_metadata', style: 'Read naturally in ' + language + ' with clear pronunciation.' }] }] }],
+            annotations: [{ type: 'speech_metadata', style: geminiSpeechStyle(language) }] }] }],
           response_format: { type: 'audio', mime_type: 'audio/l16', sample_rate: 24000 },
-          generation_config: { speech_config: [{ voice: 'Kore' }], max_output_tokens: 16384 },
+          generation_config: { speech_config: [{ voice }], max_output_tokens: 16384 },
         }),
       });
       if (!response.ok) {
@@ -97,11 +99,11 @@ export async function* streamGeminiSpeech({ text, language, signal, fallbackOnly
         if (bytes > 30 * 1024 * 1024) throw new Error('Speech audio is too large.');
         // Keep individual SSE packets small on memory-constrained clients.
         for (let at = 0; at < audio.length; at += 48000) {
-          yield { type: 'audio', audio: audio.subarray(at, at + 48000).toString('base64'), model, sampleRate: 24000 };
+          yield { type: 'audio', audio: audio.subarray(at, at + 48000).toString('base64'), model, voice, sampleRate: 24000 };
         }
       }
       if (!bytes || !completed || bytes % 2) throw new Error('The speech stream did not complete.');
-      yield { type: 'complete', model, duration: bytes / 48000 };
+      yield { type: 'complete', model, voice, duration: bytes / 48000 };
       return;
     } catch (error) {
       if (signal.aborted) throw error;

@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 
 import { normalizeUserName } from '../utils/user-name.js';
+import { DEFAULT_GEMINI_TTS_VOICE, GEMINI_TTS_VOICES } from '../utils/gemini-tts-voices.js';
 
 const userSchema = new mongoose.Schema(
   {
@@ -41,6 +42,7 @@ const userSchema = new mongoose.Schema(
       articleReadAloud: { type: Boolean, default: false },
     },
     learningPreferences: {
+      geminiTtsVoice: { type: String, enum: GEMINI_TTS_VOICES, default: DEFAULT_GEMINI_TTS_VOICE },
       edgeEnglishSpeechRate: { type: Number, min: 0, max: 1.5, default: 1 },
       edgeVietnameseSpeechRate: { type: Number, min: 0, max: 1.5, default: 1 },
       edgeEnglishVoice: { type: String, enum: ['en-US-AriaNeural', 'en-US-JennyNeural', 'en-US-GuyNeural', 'en-US-ChristopherNeural'], default: 'en-US-AriaNeural' },

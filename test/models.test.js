@@ -25,10 +25,24 @@ test('new users are active by default and expose their account status', async ()
   assert.equal(result.isActive, true);
   assert.equal(result.role, 'user');
   assert.deepEqual(result.learningPreferences, {
+    geminiTtsVoice: 'Gacrux',
     edgeEnglishSpeechRate: 1, edgeVietnameseSpeechRate: 1, nativeLanguage: 'vi',
     edgeEnglishVoice: 'en-US-AriaNeural', edgeVietnameseVoice: 'vi-VN-HoaiMyNeural',
     backgroundMusicEnabled: false, backgroundMusicVolume: 0.2,
   });
+});
+
+test('existing accounts without an AI reader default to Gacrux and retain their other preferences', async () => {
+  const user = User.hydrate({
+    _id: new mongoose.Types.ObjectId(), name: 'Existing User',
+    learningPreferences: { edgeEnglishVoice: 'en-US-GuyNeural', nativeLanguage: 'es' },
+  });
+  assert.equal(user.learningPreferences.geminiTtsVoice, 'Gacrux');
+  assert.equal(serializeUser(user).learningPreferences.geminiTtsVoice, 'Gacrux');
+  assert.equal(serializeUser(user).learningPreferences.edgeEnglishVoice, 'en-US-GuyNeural');
+  assert.equal(serializeUser({ _id: user._id, name: user.name }).learningPreferences.geminiTtsVoice, 'Gacrux');
+  user.learningPreferences.geminiTtsVoice = 'Unknown';
+  await assert.rejects(user.validate(), /geminiTtsVoice/);
 });
 
 test('vocabulary keeps the frontend field contract', async () => {

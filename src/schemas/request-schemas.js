@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { GEMINI_TTS_VOICES } from '../utils/gemini-tts-voices.js';
 
 const usernameSchema = z
   .string()
@@ -28,6 +29,7 @@ export const userAccountSchema = z
   });
 
 export const learningPreferencesSchema = z.object({
+  geminiTtsVoice: z.enum(GEMINI_TTS_VOICES).optional(),
   edgeEnglishSpeechRate: z.number().finite().min(0).max(1.5),
   edgeVietnameseSpeechRate: z.number().finite().min(0).max(1.5),
   edgeEnglishVoice: z.enum(['en-US-AriaNeural', 'en-US-JennyNeural', 'en-US-GuyNeural', 'en-US-ChristopherNeural']).optional(),
@@ -127,6 +129,7 @@ export const speechSchema = z.object({
 });
 
 export const articleSpeechSchema = speechSchema.extend({
+  geminiTtsVoice: z.enum(GEMINI_TTS_VOICES).optional(),
   text: z.string().trim().min(1).max(14000),
   cachedOnly: z.boolean().optional(),
   stream: z.boolean().optional(),

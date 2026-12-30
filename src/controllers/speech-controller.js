@@ -8,6 +8,7 @@ import { ApiError } from '../utils/api-error.js';
 import { streamGeminiSpeech } from '../utils/gemini-tts-stream.js';
 import { once } from 'node:events';
 import { estimateSpeechTokens, reserveTtsQuota } from '../utils/gemini-tts-quota.js';
+import { geminiSpeechStyle, resolveGeminiTtsVoice } from '../utils/gemini-tts-voices.js';
 
 const SPEECH_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const SHORT_SPEECH_ATTEMPT_MS = 7_000;
@@ -34,7 +35,7 @@ function getAudio(payload) {
   return audio;
 }
 
-async function requestSpeech({ key, model, text, language, signal, timeoutMs, attempt }) {
+async function requestSpeech({ key, model, text, language, voice, signal, timeoutMs, attempt }) {
   const startedAt = Date.now();
   let upstream;
   try {
@@ -46,14 +47,10 @@ async function requestSpeech({ key, model, text, language, signal, timeoutMs, at
         input: [{ type: 'user_input', content: [{
           type: 'text',
           text,
-          annotations: [{ type: 'speech_metadata', style: language === 'vi-VN'
-            ? 'Read in natural native Vietnamese with clear Vietnamese tones, warm female voice, and natural pacing.'
-            : language === 'en-US'
-              ? 'Clear General American English pronunciation, warm female voice, natural teaching pace.'
-              : `Read the text naturally in ${language} with clear pronunciation and a warm voice.` }],
+          annotations: [{ type: 'speech_metadata', style: geminiSpeechStyle(language) }],
         }] }],
         response_format: { type: 'audio' },
-        generation_config: { speech_config: [{ voice: 'Kore' }] },
+        generation_config: { speech_config: [{ voice }] },
       }),
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
     });
@@ -80,15 +77,16 @@ async function generateSpeechAudio(request, { article = false } = {}) {
   const voice = resolveEdgeVoice(language, request.body.voice || request.user?.learningPreferences?.[language === 'vi-VN' ? 'edgeVietnameseVoice' : 'edgeEnglishVoice']);
   let quotaFailures = 0;
   if (key && article && !request.body.edgeOnly) {
+    const geminiTtsVoice = resolveGeminiTtsVoice(request.body.geminiTtsVoice ?? request.user?.learningPreferences?.geminiTtsVoice);
     for (const model of getSpeechModels()) {
       if (request.signal?.aborted) break;
       if (!await reserveTtsQuota(model, estimateSpeechTokens(request.body.text))) continue;
       const result = await requestSpeech({
-        key, model, text: request.body.text, language, signal: request.signal,
+        key, model, text: request.body.text, language, voice: geminiTtsVoice, signal: request.signal,
         timeoutMs: SHORT_SPEECH_ATTEMPT_MS,
         attempt: 1,
       });
-      if (result.audio) return { audio: result.audio, mimeType: WAV_MIME_TYPE };
+      if (result.audio) return { audio: result.audio, mimeType: WAV_MIME_TYPE, voice: geminiTtsVoice };
       if (result.status === 429) quotaFailures += 1;
     }
   }
@@ -164,6 +162,7 @@ async function streamArticleSpeech(request, response) {
   try {
     for await (const event of streamGeminiSpeech({
       text: request.body.text, language: request.speechLanguage, signal, fallbackOnly: request.body.fallbackOnly === true,
+      geminiTtsVoice: request.body.geminiTtsVoice ?? request.user?.learningPreferences?.geminiTtsVoice,
     })) {
       await send(event);
       if (event.type === 'complete') completed = true;
