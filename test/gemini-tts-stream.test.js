@@ -60,7 +60,8 @@ for (const voice of GEMINI_TTS_VOICES) {
         assert.deepEqual(body.generation_config.speech_config, [{ voice }]);
         const style = body.input[0].content[0].annotations[0].style;
         assert.ok(style.includes(language));
-        assert.match(style, /one consistent speaker/);
+        assert.ok(style.length < 80);
+        assert.doesNotMatch(style, /switch|consistent|speaker|identity|timbre|character/i);
         assert.doesNotMatch(style, /female|male/i);
         return models.length === 1 ? Response.json({}, { status: 503 }) : speechStream();
       });

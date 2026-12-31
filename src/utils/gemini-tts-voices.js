@@ -9,7 +9,6 @@ export function resolveGeminiTtsVoice(voice = DEFAULT_GEMINI_TTS_VOICE) {
 }
 
 export function geminiSpeechStyle(language) {
-  return `Read naturally in ${language} with clear pronunciation and steady pacing. `
-    + 'Use only the configured voice and keep one consistent speaker throughout the entire text. '
-    + 'Do not switch voices, imitate characters, or add commentary. Read the text verbatim.';
+  // Voice identity comes from speech_config. Extra identity instructions cause drift.
+  return `Natural, clear narration in ${language}.`;
 }

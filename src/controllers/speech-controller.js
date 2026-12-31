@@ -91,6 +91,9 @@ async function generateSpeechAudio(request, { article = false } = {}) {
     }
   }
   if (request.signal?.aborted) throw new ApiError(499, 'Speech request was cancelled.');
+  if (article && request.body.geminiTtsVoice && !request.body.edgeOnly) {
+    throw new ApiError(503, 'Your selected AI reader is temporarily unavailable. Please try again later.');
+  }
   if (process.env.EDGE_TTS_ENABLED !== 'false' && EDGE_VOICES[language]) {
     for (let attempt = 1; attempt <= (article ? ARTICLE_EDGE_MAX_ATTEMPTS : 2); attempt += 1) {
       const startedAt = Date.now();

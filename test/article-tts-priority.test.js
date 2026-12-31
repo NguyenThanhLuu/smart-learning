@@ -60,7 +60,7 @@ for (const scenario of [
     });
   }
   for (const successOn of [1, 2, 0]) {
-    test(scenario.name + ' uses ' + (successOn ? 'Gemini model ' + successOn : 'Edge after both Gemini attempts'), async (context) => {
+    test(scenario.name + ' uses ' + (successOn ? 'Gemini model ' + successOn : 'no replacement reader after both Gemini attempts'), async (context) => {
       const calls = [];
       const wav = Buffer.from('RIFFsample').toString('base64');
       context.mock.method(Article, 'findOne', async () => ({ content: scenario.text, title: 'Article' }));
@@ -82,10 +82,16 @@ for (const scenario of [
         yield Buffer.from('ID3fallback');
       });
       const response = { json(payload) { this.data = payload.data; } };
-      await scenario.handler({
+      const request = {
         params: { id: 'article' }, user: { _id: 'owner', role: 'admin', learningPreferences: { geminiTtsVoice: 'Sulafat' } },
         headers: { 'x-native-language': 'es' }, body: { text: scenario.text, geminiTtsVoice: 'Orus' },
-      }, response);
+      };
+      if (!successOn) {
+        await assert.rejects(scenario.handler(request, response), { statusCode: 503 });
+        assert.deepEqual(calls, ['test-primary-tts', 'test-backup-tts']);
+        return;
+      }
+      await scenario.handler(request, response);
       assert.deepEqual(calls, successOn === 1 ? ['test-primary-tts']
         : successOn === 2 ? ['test-primary-tts', 'test-backup-tts']
           : ['test-primary-tts', 'test-backup-tts', 'edge']);
